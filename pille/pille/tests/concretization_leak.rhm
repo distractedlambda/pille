@@ -1,0 +1,79 @@
+#lang pille/testsuite
+
+// A test that fails concretization shouldn't affect the tests after it.
+//
+// Each function here declares its result type, so a call to it is
+// concretized right away, but its body is concretized only when a
+// function that's being compiled refers to it. Each `broken_` body calls
+// a method that doesn't exist, so concretizing it fails.
+
+fun broken_a(x :: Int(8)) :: Int(8):
+  x.not_a_method()
+
+fun broken_b(x :: Int(8)) :: Int(8):
+  x.not_a_method()
+
+fun broken_c(x :: Int(8)) :: Int(8):
+  x.not_a_method()
+
+fun works(x :: Int(8)) :: Int(8):
+  x + 1
+
+test:
+  // Both bodies fail. The second one shouldn't be left for a later test
+  // to run.
+  ~expect_concr_fail
+  broken_a(1 :: Int(8)) + broken_b(2 :: Int(8))
+
+test:
+  assert(works(1 :: Int(8)) == 2)
+
+test:
+  // A second call to the same function fails the same way, instead of
+  // referring to a function that was never defined.
+  ~expect_concr_fail
+  broken_a(1 :: Int(8))
+
+test:
+  ~expect_concr_fail
+  broken_b(1 :: Int(8))
+
+test:
+  // The test body fails after the call to `broken_c` was concretized, so
+  // nothing that's compiled refers to `broken_c`. Its failure shouldn't
+  // show up in a later test.
+  ~expect_concr_fail
+  let y = broken_c(1 :: Int(8))
+  y.not_a_method()
+
+test:
+  assert(works(2 :: Int(8)) == 3)
+
+//==============================================================================
+// Abandoned overloads
+
+fun broken_d(x :: Int(8)) :: Int(8):
+  x.not_a_method()
+
+priority preferred:
+  ~higher_than fallback
+
+// This overload calls `broken_d` and then fails for an unrelated reason,
+// so it's disqualified and the fallback is used. Nothing that's compiled
+// refers to `broken_d`, so its failure isn't an error.
+method (x :: Int(8)).pick():
+  ~priority preferred
+  let y = broken_d(x)
+  y.also_not_a_method()
+
+method (x :: Int(8)).pick():
+  ~priority fallback
+  0 :: Int(8)
+
+test:
+  assert((5 :: Int(8)).pick() == 0)
+
+test:
+  // A call that's compiled still fails.
+  ~expect_concr_fail
+  broken_d(1 :: Int(8))
