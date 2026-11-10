@@ -4,7 +4,10 @@ module reader ~lang rhombus/reader:
   ~lang "testsuite.rhm"
 
 import:
+  "private/runtime/compiler.rhm" open
+  "private/runtime/jit_linker.rhm" open
   "private/util/syntax.rhm" open
+  "private/runtime/global_jit.rhm"
   lib("racket/base.rkt")
   lib("raco/testing.rkt")
   pille except #%module_block
@@ -125,7 +128,8 @@ fun run_tests(the_tests :: [Test, ...]):
           println(@str{@header_str: @remark\n}, ~out: stderr)
 
     keep_when try:
-      test.eval_guards()
+      global_jit.with_jit_linker <| fun(_):
+        test.eval_guards()
       ~catch
       | exn :: Exn.Fail:
           testing.#{test-log!}(#false)

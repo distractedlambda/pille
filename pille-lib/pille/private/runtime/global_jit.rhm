@@ -30,8 +30,9 @@ export fun configure_jit(
 
 export fun with_jit_linker(thunk :~ Function.assume_of(JitLinker -> ~any)) :~ Any.like_result(thunk):
   critical_section(lock, _) <| fun():
-    let linker = global_linker || block:
+    let linker :~ JitLinker = global_linker || block:
       let linker = make_linker(UbPolicy.from_env.force())
       global_linker := linker
       linker
-    thunk(linker)
+    parameterize { Compiler.current: linker.compiler }:
+      thunk(linker)

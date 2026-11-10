@@ -175,7 +175,7 @@ fun make_stub(
     with_jit_linker(_) <| fun(linker :~ JitLinker):
       let cache = linker.compiler.get_or_init_attr(cache_attr_key, MutableMap)
       cache.get(specl_args, _) <| fun():
-        let callout = parameterize { Compiler.current: linker.compiler }:
+        let callout = block:
           let [dyn_arg_types, body] = concretize(specl_args)
 
           let RhombusToPilleAdapter(make_callout, read_args, write_result):
