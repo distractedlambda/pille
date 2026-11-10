@@ -1,0 +1,74 @@
+#lang rhombus/static
+
+import:
+  pille/hosted open
+
+// Checks every integer division and remainder operator against exact
+// arithmetic in Rhombus, for every pair of operands of each small width
+// for which the division is defined. The narrowest widths are the most
+// likely to have edge cases, since there `1` doesn't fit in an `Int(1)`,
+// and the operands are often at the bounds of their type.
+
+//==============================================================================
+fun expected(a :: Int, b :: Int) :~ List:
+  let q_trunc = math.truncate(a / b)
+  let q_floor = math.floor(a / b)
+  let q_ceil = math.ceiling(a / b)
+  [q_trunc, a - b * q_trunc,
+   q_floor, a - b * q_floor,
+   q_ceil, a - b * q_ceil]
+
+//==============================================================================
+fun signed_results(w :: PosInt, a :: Int, b :: Int) :~ List:
+  pille(specl w, a :: Int(w), b :: Int(w)):
+    [a /← b, a %← b,
+     a /↓ b, a %↓ b,
+     a /↑ b, a %↑ b,
+     a /←! b, a %←! b,
+     a /↓! b, a %↓! b,
+     a /↑! b, a %↑! b]
+
+// Returns the operands for which any result is wrong, along with all of
+// the results for them.
+fun check_signed(w :: PosInt) :~ List:
+  let min = -(2 ** (w - 1))
+  let max = 2 ** (w - 1) - 1
+  for List (a: min ..= max):
+    each b: min ..= max
+    skip_when b == 0 || (a == min && b == -1)
+    let exp = expected(a, b)
+    let res = signed_results(w, a, b)
+    skip_when res == (exp ++ exp)
+    [a, b, res]
+
+check:
+  for List (w: 1 ..= 8):
+    check_signed(w)
+  ~is [[], [], [], [], [], [], [], []]
+
+//==============================================================================
+fun unsigned_results(w :: PosInt, a :: Int, b :: Int) :~ List:
+  pille(specl w, a :: UInt(w), b :: UInt(w)):
+    [a / b, a % b,
+     a /← b, a %← b,
+     a /↓ b, a %↓ b,
+     a /↑ b,
+     a /! b, a %! b,
+     a /←! b, a %←! b,
+     a /↓! b, a %↓! b,
+     a /↑! b]
+
+fun check_unsigned(w :: PosInt) :~ List:
+  let max = 2 ** w - 1
+  for List (a: 0 ..= max):
+    each b: 1 ..= max
+    let [q_trunc, r_trunc, q_floor, r_floor, q_ceil, _] = expected(a, b)
+    let exp = [q_trunc, r_trunc, q_trunc, r_trunc, q_floor, r_floor, q_ceil]
+    let res = unsigned_results(w, a, b)
+    skip_when res == (exp ++ exp)
+    [a, b, res]
+
+check:
+  for List (w: 1 ..= 8):
+    check_unsigned(w)
+  ~is [[], [], [], [], [], [], [], []]
