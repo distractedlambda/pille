@@ -468,7 +468,10 @@ fun concretize_init_expr(selector, [arg :~ Expr, ...]):
 export pille_expr.macro '$callee #%call ($arg, ...)':
   ~stronger_than: ~other
   ~associativity: ~left
-  '$callee.$call($arg, ...)'
+  // A method call written through a namespace, as in `Double.cast(x)`
+  match pille_expr_meta.maybe_unpack_dotted(callee)
+  | #false: '$callee.$call($arg, ...)'
+  | dotted: '$dotted ($arg, ...)'
 
 //==============================================================================
 export pille_expr.macro '$callee #%comp {$arg, ...}':

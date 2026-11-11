@@ -1,5 +1,8 @@
 #lang rhombus/static/and_meta
 
+import:
+  "../util/syntax.rhm" open
+
 export:
   specl_expr
   meta:
@@ -17,6 +20,7 @@ space.enforest specl_expr:
       pack_rhombus_expr
       pack_specl_expr
       parse
+      maybe_unpack_dotted
       unpack_rhombus_expr
 
     reflection space
@@ -29,6 +33,16 @@ space.enforest specl_expr:
 
     name_start_syntax_class NameStart
     bound_name_start_syntax_class BoundNameStart
+
+    // The prefix of `nm` names a namespace that doesn't export the last
+    // component, so fall back to `.` applied to the prefix
+    dotted_identifier_parser fun(nm):
+      let (prefix, dot, field) = split_dotted_name(nm)
+      guard prefix matches '$(_ :: BoundNameStart)'
+      | syntax_meta.error(
+          "identifier not provided by " +& prefix.to_source_string(), field)
+      let '$(lhs :: Parsed)' = prefix
+      _pack('(~dotted $lhs $dot $field)')
 
     private parsed_packer _pack
     private parsed_unpacker _unpack
@@ -48,7 +62,17 @@ space.enforest specl_expr:
         .relocate_span([spexp])
 
     fun unpack_rhombus_expr(packed :: Packed) :~ Term:
-      _unpack(packed)
+      match _unpack(packed)
+      | '(~dotted $lhs $dot $field)':
+          expr_meta.pack_expr('specl_expr.eval($lhs $dot $field)')
+      | rhm_expr:
+          rhm_expr
+
+    // `lhs . field` for a dotted name that fell back to `.`, otherwise #false
+    fun maybe_unpack_dotted(packed :: Packed) :~ maybe(Group):
+      match _unpack(packed)
+      | '(~dotted $lhs $dot $field)': '$lhs $dot $field'
+      | _: #false
 
     fun as_rhombus_expr(spexp :: Group) :~ Term:
       expr_meta

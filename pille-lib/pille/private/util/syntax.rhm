@@ -102,3 +102,25 @@ meta:
       |> Syntax.name_to_symbol
       |> to_string
       |> Symbol.uninterned_from_string
+
+//==============================================================================
+// Reflects the space of namespace names, which Rhombus doesn't provide a
+// `SpaceMeta` for
+space.transform namespace_space:
+  space_path rhombus/namespace
+  meta_namespace namespace_space_meta:
+    reflection space
+
+meta:
+  // Splits a name passed to a `dotted_identifier_parser` into its prefix,
+  // which names a namespace, its last dot, and its last component. Rhombus
+  // adds the namespace space's scope to the prefix, which makes it ambiguous
+  // between the namespace and any other binding of the same name, so remove
+  // it.
+  export fun split_dotted_name(nm :: Group) :~ values(Group, Term, Term):
+    let '$pre ... $dot $field' = nm
+    values(
+      syntax_meta.space_introduce(
+        '$pre ...', namespace_space_meta.space, ~mode: #'remove),
+      dot,
+      field)

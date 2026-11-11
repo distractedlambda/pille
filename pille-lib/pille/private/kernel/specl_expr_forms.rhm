@@ -149,7 +149,10 @@ meta def function_specl_annot:
 export specl_expr.macro '$lhs #%call ($(arg :: specl_expr_meta.Parsed), ...)':
   ~stronger_than: ~other
   ~associativity: ~left
-  '$lhs.$call($arg, ...)'
+  // A method call written through a namespace, as in `Double.cast(x)`
+  match specl_expr_meta.maybe_unpack_dotted(lhs)
+  | #false: '$lhs.$call($arg, ...)'
+  | dotted: '$dotted ($arg, ...)'
 
 //==============================================================================
 export specl_expr.macro '$lhs && $rhs':

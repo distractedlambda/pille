@@ -1,6 +1,7 @@
 #lang rhombus/static/and_meta
 
 import:
+  "../util/syntax.rhm" open
   "specl_expr.rhm" open
   "core_types.rhm" open
   pille/concretize open
@@ -26,12 +27,28 @@ space.enforest pille_expr:
     bound_name_start_syntax_class BoundNameStart
 
     identifier_parser parse_name
-    dotted_identifier_parser parse_name
+    dotted_identifier_parser parse_dotted_name
 
     fun parse_name(nm):
       guard.let '$(_ :: specl_expr_meta.BoundNameStart)' = nm
       | syntax_meta.error("not bound as an expression", nm)
       pack_concretize('concretize_specl(specl_expr.eval($nm))')
+
+    fun parse_dotted_name(nm):
+      match nm
+      | '$(_ :: specl_expr_meta.BoundNameStart)':
+          parse_name(nm)
+      | ~else:
+          // The prefix names a namespace that doesn't export the last
+          // component, so fall back to `.` applied to the prefix
+          let (prefix, dot, field) = split_dotted_name(nm)
+          guard any(
+            prefix matches '$(_ :: BoundNameStart)',
+            prefix matches '$(_ :: specl_expr_meta.BoundNameStart)')
+          | syntax_meta.error(
+              "identifier not provided by " +& prefix.to_source_string(), field)
+          let '$(lhs :: Parsed)' = prefix
+          _pack('(~dotted $lhs $dot $field)')
 
     private parsed_packer _pack
     private parsed_unpacker _unpack
@@ -46,7 +63,17 @@ space.enforest pille_expr:
       _pack(expr_meta.pack_expr(rhm_expr)).relocate_span([rhm_expr])
 
     export fun unpack_concretize(packed :: Packed) :~ Term:
-      _unpack(packed)
+      match _unpack(packed)
+      | '(~dotted $lhs $dot $field)':
+          expr_meta.pack_expr('pille_expr.concretize($lhs $dot $field)')
+      | rhm_expr:
+          rhm_expr
+
+    // `lhs . field` for a dotted name that fell back to `.`, otherwise #false
+    export fun maybe_unpack_dotted(packed :: Packed) :~ maybe(Group):
+      match _unpack(packed)
+      | '(~dotted $lhs $dot $field)': '$lhs $dot $field'
+      | _: #false
 
     export fun pack_expr(stx :: Group) :~ Packed:
       guard stx !is_a Packed | stx
