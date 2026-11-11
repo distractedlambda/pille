@@ -2,6 +2,7 @@
 
 import:
   "../util/equatable_by_identity.rhm" open
+  "../util/topo.rhm"
   "exn.rhm" open
   "priority.rhm" open
 
@@ -28,11 +29,12 @@ class SpeclOverload(
   annot Impl:
     (receiver :: Any, args :: [Any, ...]) -> Any
 
+  // Maps each selector to its overloads, in priority order.
   annot Table:
     Map.of(Any, [SpeclOverload, ...])
 
   Parameter.def current_table :~ Table:
-    Map{}
+    {}
 
   fun register(
     ~srcloc: srcloc :: maybe(Srcloc) = #false,
@@ -41,18 +43,17 @@ class SpeclOverload(
     ~impl: impl :: Impl,
   ) :: Void:
     let tbl = current_table()
-    current_table(
-      tbl ++ {
-        selector:
-          List.cons(
-            _SpeclOverload(srcloc, selector, priority, impl),
-            tbl.maybe[selector] || [])})
+    let tbl = tbl ++ {
+      selector:
+        topo.insert(
+          tbl.maybe[selector] || [],
+          _SpeclOverload(srcloc, selector, priority, impl),
+          fun(ov1 :~ SpeclOverload, ov2 :~ SpeclOverload):
+            ov1.priority.is_higher_than(ov2.priority))}
+    current_table(tbl)
 
   fun snapshot_table() :~ Table:
-    for Map ((sel, defns) in current_table()):
-      let defns = defns.sort(_) <| fun(fst :~ SpeclOverload, snd :~ SpeclOverload):
-        fst.priority.is_higher_than(snd.priority)
-      values(sel, defns)
+    current_table()
 
   fun dispatch(
     ~srcloc: srcloc :: maybe(Srcloc) = #false,

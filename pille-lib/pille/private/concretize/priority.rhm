@@ -3,29 +3,43 @@
 import:
   "../util/equatable_by_identity.rhm" open
 
-export Priority
+export:
+  Priority
+
+//==============================================================================
 class Priority(
   ~name: name :: String,
-  ~lower_than: lower_than :: Set.of(Priority),
-  ~higher_than: higher_than :: Set.of(Priority),
+  // The transitive closure of all ~higher_than's
+  ~down: down :: Set.by(===).of(Priority) = Set.by(===){},
+  // The transitive closure of all ~lower_than's
+  ~up: up :: Set.by(===).of(Priority) = Set.by(===){},
 ):
-  ~name: concretize.method.Priority
-
-  internal _Priority
+  ~name: concretize.Priority
 
   equatable_by_identity
 
-  method is_higher_than(other :: _Priority) :~ Boolean:
-    other in higher_than || this in other.lower_than
+  // Each link is stored by the newer of its two priorities. A chain of links
+  // from this priority down to `other` might pass through a priority that's
+  // newer than both of its neighbors in the chain, but that priority was
+  // declared between two that were already ordered, so there's another
+  // chain from the one above it to the one below it that avoids it.
+  // Repeating that leaves a chain where the priorities get older and then
+  // newer again. Its first part follows links stored by the higher
+  // priorities, which lead down from this one, and its second part follows
+  // links stored by the lower priorities, which lead up from `other`.
+  method is_higher_than(other :: Priority) :~ Boolean:
+    any(
+      // this ~higher_than other
+      other in down,
+      // other ~lower_than this
+      this in other.up,
+      // ∃ middle. (this ~higher_than middle) ∧ (middle ~lower_than other)
+      for any (middle in down): middle in other.up)
 
 def Priority.fallback:
-  Priority(
-    ~name: "fallback",
-    ~lower_than: Set.by(===){},
-    ~higher_than: Set.by(===){})
+  Priority(~name: "fallback")
 
 fun Priority.new_automatic() :~ Priority:
   Priority(
     ~name: "automatic",
-    ~lower_than: Set.by(===){},
-    ~higher_than: Set.by(===){Priority.fallback})
+    ~down: Set.by(===){Priority.fallback})

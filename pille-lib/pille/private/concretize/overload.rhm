@@ -2,6 +2,7 @@
 
 import:
   "../util/equatable_by_identity.rhm" open
+  "../util/topo.rhm"
   "exn.rhm" open
   "priority.rhm" open
   "type.rhm" open
@@ -51,11 +52,12 @@ class Overload(
   annot Concretizer:
     (receiver_type :: Type, arg_types :: [Type, ...]) -> maybe(Concretized)
 
+  // Maps each selector to its overloads, in priority order.
   annot Table:
     Map.of(Any, [Overload, ...])
 
   Parameter.def current_table :~ Table:
-    Map{}
+    {}
 
   fun register(
     ~srcloc: srcloc :: maybe(Srcloc) = #false,
@@ -64,18 +66,17 @@ class Overload(
     ~concretizer: concretizer :: Concretizer,
   ) :: Void:
     let tbl = current_table()
-    current_table(
-      tbl ++ {
-        selector:
-          List.cons(
-            _Overload(srcloc, selector, priority, concretizer),
-            tbl.maybe[selector] || [])})
+    let tbl = tbl ++ {
+      selector:
+        topo.insert(
+          tbl.maybe[selector] || [],
+          _Overload(srcloc, selector, priority, concretizer),
+          fun(ov1 :~ Overload, ov2 :~ Overload):
+            ov1.priority.is_higher_than(ov2.priority))}
+    current_table(tbl)
 
   fun snapshot_table() :~ Table:
-    for Map ((sel, defns) in current_table()):
-      let defns = defns.sort(_) <| fun(fst :~ Overload, snd :~ Overload):
-        fst.priority.is_higher_than(snd.priority)
-      values(sel, defns)
+    current_table()
 
   fun dispatch(
     ~srcloc: srcloc :: maybe(Srcloc) = #false,

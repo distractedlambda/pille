@@ -1,0 +1,11 @@
+#lang rhombus/static
+
+export fun insert(
+  lst :: List,
+  elem :: Any,
+  have_edge :: Function.of_arity(2),
+) :~ List.of(Any.like_element(lst) || Any.like(elem)):
+  ~name: topo.insert
+  let idx = for any (i in lst.length() >=.. 0):
+    have_edge(lst[i-1], elem) && i
+  lst.insert(idx || 0, elem)

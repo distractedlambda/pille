@@ -20,6 +20,13 @@ export alias 'priority':
   '_priority'
 
 //==============================================================================
+// The value of each priority's `_priority.bridge` is
+//
+//   [refl_id, [down_refl_id, ...], [up_refl_id, ...]]
+//
+// where the `down_refl_id`s and `up_refl_id`s identify the priorities in
+// the `down` and `up` sets of the `Priority` that `refl_id` refers to.
+
 import:
   .Priority.fallback
 
@@ -30,7 +37,7 @@ export _priority.bridge fallback:
 meta:
   syntax_class PriorityClause:
     kind: ~group
-    fields: [lower_than, ...] [higher_than, ...]
+    fields: [lower_than :~ Name, ...] [higher_than :~ Name, ...]
   | '~lower_than $(other :: IdentifierName)':
       field [lower_than, ...] = [other]
       field [higher_than, ...] = []
@@ -46,7 +53,7 @@ meta:
 
   syntax_class PriorityClauses:
     kind: ~sequence
-    fields: [lower_than, ...] [higher_than, ...]
+    fields: [lower_than :~ Name, ...] [higher_than :~ Name, ...]
   | ': $(clause :: PriorityClause); ...':
       field [lower_than, ...] = [clause.lower_than, ..., ...]
       field [higher_than, ...] = ['fallback', clause.higher_than, ..., ...]
@@ -54,32 +61,63 @@ meta:
       field [lower_than, ...] = []
       field [higher_than, ...] = ['fallback']
 
+  // Works the same way as `Priority.is_higher_than`, but on bridge values.
+  fun is_higher_than(
+    [hi_refl_id, [hi_down_refl_id, ...], _],
+    [lo_refl_id, _, [lo_up_refl_id, ...]],
+  ) :~ Boolean:
+    let hi_down = Set.by(equal_binding){hi_down_refl_id, ...}
+    let lo_up = Set.by(equal_binding){lo_up_refl_id, ...}
+    any(
+      lo_refl_id in hi_down,
+      hi_refl_id in lo_up,
+      for any (middle in hi_down): middle in lo_up)
+
+  fun is_same([refl_id, _, _], [other_refl_id, _, _]) :~ Boolean:
+    syntax_meta.equal_binding(refl_id, other_refl_id)
+
+// Since the order among existing priorities never changes, and the bridge
+// values of the named priorities record everything needed to compare them, the
+// checks here are exact.
 export defn.macro 'priority $(name :: IdentifierName) $(clauses :: PriorityClauses)':
   ~all_stx: stx
 
   let refl_id = Syntax.make_temp_id(name.name_to_symbol(), ~keep_name: #true)
 
-  let [[lt_refl_id, [lt_lt_refl_id, ...], _], ...]:
-    [syntax_meta.value(clauses.lower_than, _priority_meta.space), ...]
-  let all_lt_refl_id:
-    Set.by(equal_binding){
-      lt_refl_id, ...,
-      lt_lt_refl_id, ..., ...}
+  let lt_values = [syntax_meta.value(clauses.lower_than, _priority_meta.space), ...]
+  let ht_values = [syntax_meta.value(clauses.higher_than, _priority_meta.space), ...]
 
-  let [[ht_refl_id, _, [ht_ht_refl_id, ...]], ...]:
-    [syntax_meta.value(clauses.higher_than, _priority_meta.space), ...]
-  let all_ht_refl_id:
+  for:
+    each:
+      above in [clauses.lower_than, ...]
+      above_value in lt_values
+    each:
+      below in [clauses.higher_than, ...]
+      below_value in ht_values
+    cond
+    | is_higher_than(above_value, below_value):
+        #void
+    | is_same(above_value, below_value) || is_higher_than(below_value, above_value):
+        syntax_meta.error(
+          @str{priority order contradiction;
+                '@(name.name_to_symbol())' is both above and below '@(below.name_to_symbol())'},
+          stx)
+    | ~else:
+        syntax_meta.error(
+          @str{cannot place a priority between unrelated priorities;
+                '@(above.name_to_symbol())' is not already above '@(below.name_to_symbol())'},
+          stx)
+
+  let [[lt_refl_id, _, [lt_up_refl_id, ...]], ...] = lt_values
+  let [[ht_refl_id, [ht_down_refl_id, ...], _], ...] = ht_values
+  let down_refl_ids:
     Set.by(equal_binding){
       ht_refl_id, ...,
-      ht_ht_refl_id, ..., ...}
-
-  let conflicting_refl_ids = all_lt_refl_id.intersect(all_ht_refl_id)
-  unless conflicting_refl_ids matches Set.empty
-  | let example = Syntax.unwrap(conflicting_refl_ids.to_list(#true).first)
-    syntax_meta.error(
-      @str{order contradiction;
-            priority would be both lower and higher than '@example'},
-      stx)
+      ht_down_refl_id, ..., ...}
+  let up_refl_ids:
+    Set.by(equal_binding){
+      lt_refl_id, ...,
+      lt_up_refl_id, ..., ...}
 
   let tracked_refl_id:
     syntax_meta.track_origin(
@@ -95,13 +133,13 @@ export defn.macro 'priority $(name :: IdentifierName) $(clauses :: PriorityClaus
   'def $tracked_refl_id:
      Priority(
        ~name: $(to_string(name.name_to_symbol())),
-       ~lower_than: Set.by(===){$(each all_lt_refl_id), ...},
-       ~higher_than: Set.by(===){$(each all_ht_refl_id), ...})
+       ~up: Set.by(===){$(each up_refl_ids), ...},
+       ~down: Set.by(===){$(each down_refl_ids), ...})
 
    _priority.bridge $name:
      ['$refl_id',
-      ['$(syntax_meta.flip_introduce(each all_lt_refl_id))', ...],
-      ['$(syntax_meta.flip_introduce(each all_ht_refl_id))', ...]]'
+      ['$(syntax_meta.flip_introduce(each down_refl_ids))', ...],
+      ['$(syntax_meta.flip_introduce(each up_refl_ids))', ...]]'
 
 //==============================================================================
 expr.macro 'priority.reflect($(priority :: IdentifierName))':
