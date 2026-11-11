@@ -8,7 +8,7 @@
 @section{Dense Vectors}
 
 @doc(
-  type Simd(element :: type, length :: pos_int)
+  type Simd(element :: Simd.Scalar, length :: pos_int)
 ){
   A fixed-length array specialized for operations that
   process elements in parallel.
@@ -24,11 +24,33 @@
 }
 
 @doc(
-  coercion (elem :: σ) :: Simd(CoercesFrom(σ), _)
+  specl_annot.macro 'Simd.Scalar'
+  specl_bind.macro 'Simd.Scalar'
+){
+  Matches types which can serve as elements of
+  @pille_specl_expr(Simd) vectors, including:
+  @itemlist(
+    @item{@pille_specl_expr(Boolean)},
+    @item{all @pille_specl_bind(BinaryInteger) types},
+    @item{all @pille_specl_bind(FloatingPoint) types},
+    @item{all @pille_specl_expr(RawPtr),
+          @pille_specl_expr(Ptr), and
+          @pille_specl_expr(PtrMut) types},
+    @item{all @pille_specl_bind(Tuple) types with a single
+          non-erased element type that is also
+          @pille_specl_bind(Simd.Scalar)},
+    @item{and all @pille_global_defn(struct)-defined types
+          with a single non-erased field type that is also
+          @pille_specl_bind(Simd.Scalar).})
+}
+
+@doc(
+  coercion (elem :: (Simd.Scalar || Specl(_)) as σ)
+    :: Simd(CoercesFrom(σ) as δ, _)
 ){
   The ``broadcasting'' coercion: the result is a
   @pille_specl_expr(Simd) value which holds a copy of
-  @rhombus(elem) in each lane.
+  @pille_expr(elem :: δ) in each lane.
 }
 
 @doc(
@@ -43,22 +65,39 @@
   coercion (src :: Simd(Int(ws), n))
     :: Simd(Int(wd), n):
       ~when ws < wd
+
+  coercion (src :: Simd(Float, n))
+    :: Simd(Double, n)
+
+  coercion (src :: Simd(UInt(w), n))
+    :: Simd(Float, n):
+      ~when w ≤ 24
+
+  coercion (src :: Simd(Int(w), n))
+    :: Simd(Float, n):
+      ~when w ≤ 24
+
+  coercion (src :: Simd(UInt(w), n))
+    :: Simd(Double, n):
+      ~when w ≤ 53
+
+  coercion (src :: Simd(Int(w), n))
+    :: Simd(Double, n):
+      ~when w ≤ 53
 ){
   Standard arithmetic coercions, but lifted to apply
   lanewise to @pille_specl_expr(Simd) values.
 }
 
 @doc(
-  unify(Simd(α, n), β):
+  unify(Simd(α, n), (Simd.Scalar || Specl(_)) as β):
     Simd(unify(α, β), n)
 
   unify(Simd(α, n), Simd(β, n)):
     Simd(unify(α, β), n)
 ){
   @tech{Type unification} rules to use when at least one of
-  the types is a @pille_specl_expr(Simd) type. The first
-  rule is meant to match the broadcasting coercion, and has
-  lower priority than the second.
+  the types is a @pille_specl_expr(Simd) type.
 }
 
 @doc(

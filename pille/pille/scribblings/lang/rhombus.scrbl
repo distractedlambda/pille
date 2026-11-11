@@ -111,6 +111,10 @@ The interoperable basic types are as follow:
   element types are interoperable, and represented in
   Rhombus as a @rhombus(List, ~annot).},
 
+  @item{@pille_specl_expr(Simd): interoperable iff the
+  element type is interoperable, and represented in Rhombus
+  as a @rhombus(List, ~annot).}
+
   @item{@pille_specl_expr(RawPtr), @pille_specl_expr(Ptr),
   and @pille_specl_expr(PtrMut): these accept both
   @rhm_annot(ptr_t) and @rhm_annot(MutableBytes) when

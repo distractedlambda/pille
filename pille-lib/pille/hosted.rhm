@@ -45,6 +45,7 @@ export:
   only_space namespace:
     pille.Double
     pille.Float
+    pille.Simd
     pille.specl
 
 //==============================================================================
