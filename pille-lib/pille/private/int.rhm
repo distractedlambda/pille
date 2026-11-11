@@ -8,6 +8,9 @@ import:
   "specl_ops.rhm" open
   "type_traits.rhm" open
 
+export only_space namespace:
+  BinaryInteger
+
 //==============================================================================
 export specl.def ISize:
   Int(RawPtr.byte_size * 8)
@@ -34,54 +37,40 @@ coercion (from :: UInt(from_width)) :: UInt(to_width) as α:
   ~when to_width > from_width
   prim.zext(from, ~to: α)
 
-//==============================================================================
-unify(UInt(w1), UInt(w2)):
-  UInt(max(w1, w2))
-
-//==============================================================================
 coercion (from :: UInt(from_width)) :: Int(to_width) as α:
   ~when to_width > from_width
   prim.zext(from, ~to: α)
 
-//==============================================================================
-unify(UInt(w1), Int(w2)):
-  Int(max(w1 + 1, w2))
-
-//==============================================================================
 coercion (from :: Int(from_width)) :: Int(to_width) as α:
   ~when to_width > from_width
   prim.sext(from, ~to: α)
 
-//==============================================================================
-unify(Int(w1), Int(w2)):
-  Int(max(w1, w2))
-
-//==============================================================================
 coercion (specl value :: nat) :: UInt(width) as α:
   ~when value.bit_length ≤ width
   prim.constant_int(α, value)
 
-//==============================================================================
-unify(Specl(v1 :: nat), Specl(v2 :: nat)):
-  UInt(max(v1, v2).bit_length)
-
-//==============================================================================
-unify(Specl(v :: nat), UInt(w)):
-  UInt(max(v.bit_length, w))
-
-//==============================================================================
 coercion (specl value :: int) :: Int(width) as α:
   ~when value.bit_length < width
   prim.constant_int(α, value)
 
 //==============================================================================
-unify(Specl(v1 :: int), Specl(v2 :: int)):
-  ~when v1 < 0 || v2 < 0
-  Int(max(v1.bit_length, v2.bit_length) + 1)
+specl.fun BinaryInteger.Containing(x :: int, y :: int):
+  if min(x, y) < 0
+  | Int(max(min(x, y).bit_length, max(x, y).bit_length) + 1)
+  | UInt(max(x, y).bit_length)
 
-//==============================================================================
-unify(Specl(v :: int), Int(w)):
-  Int(max(v.bit_length + 1, w))
+unify(α :: BinaryInteger, β :: BinaryInteger):
+  BinaryInteger.Containing(
+    min(α.min_value, β.min_value),
+    max(α.max_value, β.max_value))
+
+unify(α :: BinaryInteger, Specl(n :: int)):
+  BinaryInteger.Containing(
+    min(α.min_value, n),
+    max(α.max_value, n))
+
+unify(Specl(n :: int), Specl(m :: int)):
+  BinaryInteger.Containing(n, m)
 
 //==============================================================================
 method (lhs :: (BinaryInteger || Simd(BinaryInteger, _)) as α).$add_wrap(rhs :: α) :: α:

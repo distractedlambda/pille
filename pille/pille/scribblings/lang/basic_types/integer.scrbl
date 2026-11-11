@@ -42,6 +42,15 @@
 }
 
 @doc(
+  specl.fun BinaryInteger.Containing(x :: int, y :: int)
+    :: BinaryInteger
+){
+  Gives the smallest @pille_specl_expr(Int) or
+  @pille_specl_expr(UInt) type which can represent both
+  @rhombus(x) and @rhombus(y).
+}
+
+@doc(
   specl_annot.macro 'Bitwise'
   specl_bind.macro 'Bitwise'
 ){
@@ -81,13 +90,6 @@
 }
 
 @doc(
-  unify(Int(m), Int(n)): Int(max(m, n))
-){
-  Unifies two @pille_specl_expr(Int) types by picking the
-  one of greater width.
-}
-
-@doc(
   coercion (specl val :: int) :: Int(dst_width):
     ~when dst_width > val.bit_length
 ){
@@ -96,23 +98,11 @@
 }
 
 @doc(
-  unify(Specl(v :: int), Int(w)):
-    Int(max(v.bit_length + 1, w))
-){}
-
-@doc(
   coercion (uint :: UInt(src_width)) :: UInt(dst_width):
     ~when dst_width > src_width
 ){
   Coerces @rhombus(uint) to any @pille_specl_expr(UInt) type
   of greater width, by zero-extension.
-}
-
-@doc(
-  unify(UInt(m), UInt(n)): UInt(max(m, n))
-){
-  Unifies two @pille_specl_expr(UInt) types by picking the
-  one of greater width.
 }
 
 @doc(
@@ -124,11 +114,6 @@
 }
 
 @doc(
-  unify(Specl(v :: nat), UInt(w)):
-    UInt(max(v.bit_length, w))
-){}
-
-@doc(
   coercion (uint :: UInt(src_width)) :: Int(dst_width):
     ~when dst_width > src_width
 ){
@@ -137,32 +122,11 @@
 }
 
 @doc(
-  unify(UInt(m), Int(n)): Int(max(m + 1, n))
+  unify(α :: Integral, β :: Integral)
 ){
-  Unifies an @pille_specl_expr(Int) type with a
-  @pille_specl_expr(UInt) type by picking the narrowest
-  @pille_specl_expr(Int) type that can represent any value
-  of either.
-}
-
-@doc(
-  unify(Specl(v1 :: int), Specl(v2 :: int)):
-    ~when v1 < 0 || v2 < 0
-    Int(max(v1.bit_length, v2.bit_length) + 1)
-){
-  Unifies two @pille_specl_expr(Specl) types representing
-  @pille_specl_annot(int)s (that are not both also
-  @pille_specl_annot(nat)s) to the narrowest
-  @pille_specl_expr(Int) type which can represent both.
-}
-
-@doc(
-  unify(Specl(v1 :: nat), Specl(v2 :: nat)):
-    UInt(max(v1, v2).bit_length)
-){
-  Unifies two @pille_specl_expr(Specl) types representing
-  @pille_specl_annot(nat)s to the narrowest
-  @pille_specl_expr(UInt) type which can represent both.
+  Unifies @rhombus(α) and @rhombus(β) to the smallest
+  @pille_specl_bind(BinaryInteger) type which can represent
+  any value of either.
 }
 
 @doc(
