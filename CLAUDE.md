@@ -60,9 +60,13 @@ The other packages:
 
 ## Documentation
 
-Don't edit the documentation. Everything under `pille/pille/scribblings/` and the README must stay entirely human-written. That includes small fixes, such as correcting a typo or updating a signature that your change made stale.
+Don't write documentation prose. The descriptive text in the Scribble docs under `pille/pille/scribblings/` and in the README must stay human-written. That includes small fixes, such as correcting a typo or rewording a sentence that your change made inaccurate.
 
-Instead, when your work changes the public API in a way that the docs should reflect, say so when you report back. Name each affected binding and what changed about it, such as an added or removed form, a renamed operator, or a new option. If you can tell which `.scrbl` file covers it, point to that file too. Mention these changes in the commit message as well.
+Any other change to the docs is fine, as long as it leaves the existing prose text as it is. For example, you can add doc entries, update an entry's signature, grammar, or documented bindings, move entries between sections or files, and refactor the doc forms in `scribblings/common/pille/`. If you remove a doc entry, because the binding it documents is gone, remove its prose along with it.
+
+When you add a public API, also add a doc entry for it to the `.scrbl` file that covers that area. Leave the entry's body empty (`){}`, like some entries in `lang/specl.scrbl`) so a human can write the description, and don't put placeholder text there either.
+
+When you report back, list the prose that needs a human. That means each new entry you left empty, and each place where your work makes existing prose stale or incomplete. Name each affected binding, say what changed about it (an added or removed form, a renamed operator, a new option, and so on), and point to its `.scrbl` file. Mention these in the commit message as well.
 
 ## Conventions
 
