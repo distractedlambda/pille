@@ -1,0 +1,31 @@
+#lang rhombus/static/and_meta
+
+import:
+  lib("racket/base.rkt") as rkt:
+    expose:
+      #{parameterize-break}
+  rhombus/thread open
+
+export expr.macro 'parameterize_break $(enabled :: expr_meta.Parsed):
+                     $body
+                     ...':
+  let '$(body_expr :: expr_meta.Parsed)' = 'block: $body; ...'
+  expr_meta.pack_s_exp(['#{parameterize-break}', enabled, body_expr])
+
+export fun critical_section(
+  sema :~ Semaphore,
+  f :~ Function.of_arity(0),
+) :: Any.like_result(f):
+  let sema_handle = sema.handle
+  let breakable_outside = rkt.#{break-enabled}()
+  parameterize_break #false:
+    cond
+    | breakable_outside:
+        rkt.#{semaphore-wait/enable-break}(sema_handle)
+    | ~else:
+        rkt.#{semaphore-wait}(sema_handle)
+    try:
+      Continuation.barrier:
+        f()
+      ~finally:
+        rkt.#{semaphore-post}(sema_handle)

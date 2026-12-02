@@ -1,7 +1,7 @@
 #lang rhombus/static/and_meta
 
 import:
-  "defer.rhm" open
+  "critical_section.rhm" open
   "equatable_by_identity.rhm" open
   rhombus/delay open
   rhombus/thread open
@@ -57,11 +57,9 @@ fun intern(candidate, instances :~ WeakMutableMap, lock :~ Semaphore):
   let existing = instances.maybe[candidate]
   guard !existing | existing
 
-  lock.wait()
-  defer lock.post()
+  critical_section(lock, _) <| fun():
+    let existing = instances.maybe[candidate]
+    guard !existing | existing
 
-  let existing = instances.maybe[candidate]
-  guard !existing | existing
-
-  instances[candidate] := candidate
-  candidate
+    instances[candidate] := candidate
+    candidate

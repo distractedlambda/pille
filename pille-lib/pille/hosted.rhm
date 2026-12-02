@@ -29,7 +29,7 @@ module global_jit ~lang rhombus/static:
     "private/runtime/jit_linker.rhm" open
     "private/runtime/compiler.rhm" open
     "private/runtime/ub_policy.rhm" open
-    "private/util/defer.rhm" open
+    "private/util/critical_section.rhm" open
     pille/llvm
     rhombus/thread open
 
@@ -49,19 +49,17 @@ module global_jit ~lang rhombus/static:
       ub_policy :: UbPolicy:
         UbPolicy.from_env.force(),
   ) :~ Void:
-    lock.wait()
-    defer lock.post()
-    global_linker := make_linker(ub_policy)
+    critical_section(lock, _) <| fun():
+      global_linker := make_linker(ub_policy)
     #void
 
   export fun with_jit_linker(thunk :~ Function.assume_of(JitLinker -> ~any)) :~ Any.like_result(thunk):
-    lock.wait()
-    defer lock.post()
-    let linker = global_linker || block:
-      let linker = make_linker(UbPolicy.from_env.force())
-      global_linker := linker
-      linker
-    thunk(linker)
+    critical_section(lock, _) <| fun():
+      let linker = global_linker || block:
+        let linker = make_linker(UbPolicy.from_env.force())
+        global_linker := linker
+        linker
+      thunk(linker)
 
 import self!global_jit open
 
