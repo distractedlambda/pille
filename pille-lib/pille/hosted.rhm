@@ -6,8 +6,9 @@ module only_pille_spaces ~lang pille:
       all_from(pille)
 
 import:
-  "private/runtime/jit_linker.rhm" open
   "private/runtime/compiler.rhm" open
+  "private/runtime/global_jit.rhm" open
+  "private/runtime/jit_linker.rhm" open
   "private/runtime/rhombus_interop.rhm" open
   "private/util/defer.rhm" open
   "private/util/syntax.rhm" open
@@ -24,51 +25,11 @@ export:
   all_from(self!only_pille_spaces)
 
 //==============================================================================
-module global_jit ~lang rhombus/static:
-  import:
-    "private/runtime/jit_linker.rhm" open
-    "private/runtime/compiler.rhm" open
-    "private/runtime/ub_policy.rhm" open
-    "private/util/critical_section.rhm" open
-    pille/llvm
-    rhombus/thread open
-
-  def lock = Semaphore(1)
-  def mutable global_linker :~ maybe(JitLinker) = #false
-
-  fun make_linker(ub_policy):
-    JitLinker(
-      Compiler(
-        ~code_gen_opt_level: llvm.CodeGenOptLevel.aggressive,
-        ~code_model: llvm.CodeModel.jit_default,
-        ~ub_policy,
-        ~using_hosted_execution: #true))
-
-  export fun configure_jit(
-    ~ub_policy:
-      ub_policy :: UbPolicy:
-        UbPolicy.from_env.force(),
-  ) :~ Void:
-    critical_section(lock, _) <| fun():
-      global_linker := make_linker(ub_policy)
-    #void
-
-  export fun with_jit_linker(thunk :~ Function.assume_of(JitLinker -> ~any)) :~ Any.like_result(thunk):
-    critical_section(lock, _) <| fun():
-      let linker = global_linker || block:
-        let linker = make_linker(UbPolicy.from_env.force())
-        global_linker := linker
-        linker
-      thunk(linker)
-
-import self!global_jit open
-
-//==============================================================================
 module pille_ext ~lang rhombus/static:
   import:
     "private/rhm_panic.rhm" open
+    "private/runtime/global_jit.rhm" open
     "private/runtime/ub_policy.rhm" open
-    parent!global_jit open
     pille open
 
   export:

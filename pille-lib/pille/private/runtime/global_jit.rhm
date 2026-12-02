@@ -1,0 +1,37 @@
+#lang rhombus/static
+
+import:
+  "../util/critical_section.rhm" open
+  "compiler.rhm" open
+  "jit_linker.rhm" open
+  "ub_policy.rhm" open
+  pille/llvm
+  rhombus/thread open
+
+def lock = Semaphore(1)
+def mutable global_linker :~ maybe(JitLinker) = #false
+
+fun make_linker(ub_policy):
+  JitLinker(
+    Compiler(
+      ~code_gen_opt_level: llvm.CodeGenOptLevel.aggressive,
+      ~code_model: llvm.CodeModel.jit_default,
+      ~ub_policy,
+      ~using_hosted_execution: #true))
+
+export fun configure_jit(
+  ~ub_policy:
+    ub_policy :: UbPolicy:
+      UbPolicy.from_env.force(),
+) :~ Void:
+  critical_section(lock, _) <| fun():
+    global_linker := make_linker(ub_policy)
+  #void
+
+export fun with_jit_linker(thunk :~ Function.assume_of(JitLinker -> ~any)) :~ Any.like_result(thunk):
+  critical_section(lock, _) <| fun():
+    let linker = global_linker || block:
+      let linker = make_linker(UbPolicy.from_env.force())
+      global_linker := linker
+      linker
+    thunk(linker)
