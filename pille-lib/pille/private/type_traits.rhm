@@ -1,17 +1,42 @@
 #lang pille/private/kernel
 
+//==============================================================================
+export namespace BinaryInteger
+
+export specl_annot BinaryInteger:
+  Int || UInt
+
 export specl_bind.macro 'BinaryInteger':
-  'Int(_) || UInt(_)'
+  '_ :: BinaryInteger'
+
+//==============================================================================
+export namespace Bitwise
+
+export specl_annot Bitwise:
+  BinaryInteger || Boolean
 
 export specl_bind.macro 'Bitwise':
-  'BinaryInteger || Boolean'
+  '_ :: Bitwise'
+
+//==============================================================================
+export namespace Integral
+
+export specl_annot Integral:
+  BinaryInteger || matching(Specl(_ :: int))
 
 export specl_bind.macro 'Integral':
-  'BinaryInteger || Specl(_ :: int)'
+  '_ :: Integral'
+
+//==============================================================================
+export namespace FloatingPoint
+
+export specl_annot FloatingPoint:
+  Float || Double
 
 export specl_bind.macro 'FloatingPoint':
-  'Float || Double'
+  '_ :: FloatingPoint'
 
+//==============================================================================
 export specl_bind.macro 'CoercesTo($δ)':
   'σ :: type when type_of(faux(σ) :: ($δ))'
 

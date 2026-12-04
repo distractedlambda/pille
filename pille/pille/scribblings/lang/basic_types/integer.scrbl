@@ -34,6 +34,7 @@
 }
 
 @doc(
+  specl_annot.macro 'BinaryInteger'
   specl_bind.macro 'BinaryInteger'
 ){
   Matches all @pille_specl_expr(Int) and
@@ -41,6 +42,7 @@
 }
 
 @doc(
+  specl_annot.macro 'Bitwise'
   specl_bind.macro 'Bitwise'
 ){
   Matches all @pille_specl_bind(BinaryInteger) and
@@ -48,6 +50,7 @@
 }
 
 @doc(
+  specl_annot.macro 'Integral'
   specl_bind.macro 'Integral'
 ){
   Matches all @pille_specl_expr(Int),

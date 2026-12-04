@@ -20,6 +20,7 @@
 }
 
 @doc(
+  specl_annot.macro 'FloatingPoint'
   specl_bind.macro 'FloatingPoint'
 ){
   Matches both @pille_specl_bind(Float) and
