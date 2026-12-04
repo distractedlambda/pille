@@ -125,7 +125,7 @@ export doc.bridge type:
         "type",
     ~extract_space:
       fun(_):
-        [#'#{pille/specl_expr}, #'#{pille/specl_bind}],
+        [#'#{pille/specl_expr}, #'#{pille/specl_bind}, #'#{pille/specl_annot}],
     ~extract_name:
       doc_meta.head_extract_name,
     ~extract_metavariables:
