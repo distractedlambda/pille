@@ -83,19 +83,23 @@
   method (rhs :: Simd(Int(_), _) as α).$neg_unchecked() :: α
 
   method (lhs :: Simd(BinaryInteger, _) as α).$div_trunc(rhs :: α) :: α
-  method (lhs :: Simd(UInt(_), _) as α).$div_floor(rhs :: α) :: α
+  method (lhs :: Simd(BinaryInteger, _) as α).$div_floor(rhs :: α) :: α
+  method (lhs :: Simd(BinaryInteger, _) as α).$div_ceil(rhs :: α) :: α
   method (lhs :: Simd(UInt(_) || FloatingPoint, _) as α).$div(rhs :: α) :: α
 
   method (lhs :: Simd(BinaryInteger, _) as α).$div_trunc_unchecked(rhs :: α) :: α
-  method (lhs :: Simd(UInt(_), _) as α).$div_floor_unchecked(rhs :: α) :: α
+  method (lhs :: Simd(BinaryInteger, _) as α).$div_floor_unchecked(rhs :: α) :: α
+  method (lhs :: Simd(BinaryInteger, _) as α).$div_ceil_unchecked(rhs :: α) :: α
   method (lhs :: Simd(UInt(_), _) as α).$div_unchecked(rhs :: α) :: α
 
   method (lhs :: Simd(BinaryInteger || FloatingPoint, _) as α).$rem_trunc(rhs :: α) :: α
-  method (lhs :: Simd(UInt(_), _) as α).$rem_floor(rhs :: α) :: α
+  method (lhs :: Simd(BinaryInteger, _) as α).$rem_floor(rhs :: α) :: α
+  method (lhs :: Simd(Int(_), _) as α).$rem_ceil(rhs :: α) :: α
   method (lhs :: Simd(UInt(_), _) as α).$rem(rhs :: α) :: α
 
   method (lhs :: Simd(BinaryInteger, _) as α).$rem_trunc_unchecked(rhs :: α) :: α
-  method (lhs :: Simd(UInt(_), _) as α).$rem_floor_unchecked(rhs :: α) :: α
+  method (lhs :: Simd(BinaryInteger, _) as α).$rem_floor_unchecked(rhs :: α) :: α
+  method (lhs :: Simd(Int(_), _) as α).$rem_ceil_unchecked(rhs :: α) :: α
   method (lhs :: Simd(UInt(_), _) as α).$rem_unchecked(rhs :: α) :: α
 ){
   Overloads for a variety of operators, lifted to

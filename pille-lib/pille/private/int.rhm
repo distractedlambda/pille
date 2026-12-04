@@ -221,23 +221,79 @@ method (lhs :: (UInt(_) || Simd(UInt(_), _)) as α).$rem_trunc_unchecked(rhs :: 
   prim.urem(lhs, rhs)
 
 //==============================================================================
-method (lhs :: (BinaryInteger || Simd(BinaryInteger, _)) as α).$div_trunc(rhs :: α) :: α:
-  cond
-  | ub.allowed || div_is_safe(lhs, rhs):
-      lhs /←! rhs
-  | ub.suppressed:
-      0
-  | ub.checked:
-      panic("invalid integer division")
+// Signed floor and ceiling division adjust the truncated quotient and
+// remainder when the remainder is nonzero. Rounding toward zero already
+// rounds down when the exact quotient is positive, i.e., when the remainder
+// (which takes the sign of `lhs`) has the same sign as `rhs`; so floor
+// division adjusts when their signs differ, and ceiling division adjusts
+// when they match.
+//
+// The adjustment never overflows: a nonzero remainder means that `rhs` is
+// neither 0 nor ±1, so the truncated quotient is well within range, and the
+// adjusted remainder lies strictly between 0 and `rhs`. The adjusted results
+// are computed with `+!` and `-!` anyway, and the unselected ones can be
+// poison, which `prim.select` discards. The quotient is adjusted by `-1`,
+// which (unlike `1`) fits in `Int(1)`.
+method (lhs :: (Int(_) || Simd(Int(_), _)) as α).$div_floor_unchecked(rhs :: α) :: α:
+  let q = lhs /←! rhs
+  let r = lhs %←! rhs
+  prim.select(r != 0 ∧ (r ⊻ rhs) < 0, q +! (-1), q)
 
-method (lhs :: (BinaryInteger || Simd(BinaryInteger, _)) as α).$rem_trunc(rhs :: α) :: α:
-  cond
-  | ub.allowed || div_is_safe(lhs, rhs):
-      lhs %←! rhs
-  | ub.suppressed:
-      0
-  | ub.checked:
-      panic("invalid integer division")
+method (lhs :: (Int(_) || Simd(Int(_), _)) as α).$rem_floor_unchecked(rhs :: α) :: α:
+  let r = lhs %←! rhs
+  prim.select(r != 0 ∧ (r ⊻ rhs) < 0, r +! rhs, r)
+
+method (lhs :: (Int(_) || Simd(Int(_), _)) as α).$div_ceil_unchecked(rhs :: α) :: α:
+  let q = lhs /←! rhs
+  let r = lhs %←! rhs
+  prim.select(r != 0 ∧ (r ⊻ rhs) ≥ 0, q -! (-1), q)
+
+method (lhs :: (Int(_) || Simd(Int(_), _)) as α).$rem_ceil_unchecked(rhs :: α) :: α:
+  let r = lhs %←! rhs
+  prim.select(r != 0 ∧ (r ⊻ rhs) ≥ 0, r -! rhs, r)
+
+//==============================================================================
+// Unsigned division always rounds down. There's no unsigned `$rem_ceil`,
+// since a nonzero ceiling remainder is negative.
+method (lhs :: (UInt(_) || Simd(UInt(_), _)) as α).$div_floor_unchecked(rhs :: α) :: α:
+  lhs /←! rhs
+
+method (lhs :: (UInt(_) || Simd(UInt(_), _)) as α).$rem_floor_unchecked(rhs :: α) :: α:
+  lhs %←! rhs
+
+method (lhs :: (UInt(_) || Simd(UInt(_), _)) as α).$div_ceil_unchecked(rhs :: α) :: α:
+  let q = lhs /←! rhs
+  prim.select(lhs %←! rhs != 0, q +! 1, q)
+
+method (lhs :: (UInt(_) || Simd(UInt(_), _)) as α).$div_unchecked(rhs :: α) :: α:
+  lhs /←! rhs
+
+method (lhs :: (UInt(_) || Simd(UInt(_), _)) as α).$rem_unchecked(rhs :: α) :: α:
+  lhs %←! rhs
+
+//==============================================================================
+global_defn.macro 'checked_div_ops:
+                     ($elem, $op_name, $unchecked_name)
+                     ...':
+  'method (lhs :: ($elem || Simd($elem, _)) as α). $op_name(rhs :: α) :: α:
+     cond
+     | ub.allowed || div_is_safe(lhs, rhs):
+         lhs. $unchecked_name(rhs)
+     | ub.suppressed:
+         0
+     | ub.checked:
+         panic("invalid integer division")
+   ...'
+
+checked_div_ops:
+  (BinaryInteger, $div_trunc, $div_trunc_unchecked)
+  (BinaryInteger, $div_floor, $div_floor_unchecked)
+  (BinaryInteger, $div_ceil, $div_ceil_unchecked)
+  (BinaryInteger, $rem_trunc, $rem_trunc_unchecked)
+  (BinaryInteger, $rem_floor, $rem_floor_unchecked)
+  (Int(_), $rem_ceil, $rem_ceil_unchecked)
+  (UInt(_), $div, $div_unchecked)
+  (UInt(_), $rem, $rem_unchecked)
 
 fun div_is_safe(lhs :: α, rhs :: α):
   specl.match α
@@ -249,31 +305,6 @@ fun div_is_safe(lhs :: α, rhs :: α):
       rhs != 0
   | Simd(UInt(_), _):
       (rhs != 0).all()
-
-//==============================================================================
-method (lhs :: (UInt(_) || Simd(UInt(_), _)) as α).$div_floor_unchecked(rhs :: α) :: α:
-  lhs /←! rhs
-
-method (lhs :: (UInt(_) || Simd(UInt(_), _)) as α).$div_unchecked(rhs :: α) :: α:
-  lhs /←! rhs
-
-method (lhs :: (UInt(_) || Simd(UInt(_), _)) as α).$div_floor(rhs :: α) :: α:
-  lhs /← rhs
-
-method (lhs :: (UInt(_) || Simd(UInt(_), _)) as α).$div(rhs :: α) :: α:
-  lhs /← rhs
-
-method (lhs :: (UInt(_) || Simd(UInt(_), _)) as α).$rem_floor_unchecked(rhs :: α) :: α:
-  lhs %←! rhs
-
-method (lhs :: (UInt(_) || Simd(UInt(_), _)) as α).$rem_unchecked(rhs :: α) :: α:
-  lhs %←! rhs
-
-method (lhs :: (UInt(_) || Simd(UInt(_), _)) as α).$rem_floor(rhs :: α) :: α:
-  lhs %← rhs
-
-method (lhs :: (UInt(_) || Simd(UInt(_), _)) as α).$rem(rhs :: α) :: α:
-  lhs %← rhs
 
 //==============================================================================
 method (lhs :: BinaryInteger as α).$shl_unchecked(rhs :: BinaryInteger) :: α:

@@ -191,6 +191,20 @@
 }
 
 @doc(
+  method (lhs :: Int(_) as α).$div_floor(rhs :: α) :: α
+  method (lhs :: Int(_) as α).$div_ceil(rhs :: α) :: α
+  method (lhs :: Int(_) as α).$rem_floor(rhs :: α) :: α
+  method (lhs :: Int(_) as α).$rem_ceil(rhs :: α) :: α
+){}
+
+@doc(
+  method (lhs :: Int(_) as α).$div_floor_unchecked(rhs :: α) :: α
+  method (lhs :: Int(_) as α).$div_ceil_unchecked(rhs :: α) :: α
+  method (lhs :: Int(_) as α).$rem_floor_unchecked(rhs :: α) :: α
+  method (lhs :: Int(_) as α).$rem_ceil_unchecked(rhs :: α) :: α
+){}
+
+@doc(
   method (lhs :: UInt(_) as α).$div(rhs :: α) :: α
   method (lhs :: UInt(_) as α).$div_trunc(rhs :: α) :: α
   method (lhs :: UInt(_) as α).$div_floor(rhs :: α) :: α
@@ -211,6 +225,14 @@
   with identical behavior. It is always undefined behavior
   for the @rhombus(rhs) to be @rhombus(0).
 }
+
+@doc(
+  method (lhs :: UInt(_) as α).$div_ceil(rhs :: α) :: α
+){}
+
+@doc(
+  method (lhs :: UInt(_) as α).$div_ceil_unchecked(rhs :: α) :: α
+){}
 
 @doc(
   method (lhs :: UInt(_) as α).$rem(rhs :: α) :: α
