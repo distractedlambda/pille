@@ -107,6 +107,27 @@ export class BooleanType():
     "Boolean"
 
 //==============================================================================
+// Integers cross to and from Rhombus in a whole number of bytes. LLVM leaves
+// the padding bits of an `iN` in memory unspecified when `N` isn't a multiple
+// of 8, so an integer is extended to fill its bytes before it's stored, and
+// all of the bytes are loaded and then truncated.
+fun read_whole_bytes(ptr, width, num_bytes):
+  let builder = lowering.builder()
+  let bytes = builder.create_load(~alignment: 1, builder.int_type(num_bytes*8), ptr)
+  if width == num_bytes*8
+  | bytes
+  | builder.create_trunc(bytes, builder.int_type(width))
+
+fun write_whole_bytes(ptr, val, width, num_bytes, ~signed: signed):
+  let builder = lowering.builder()
+  let bytes:
+    cond
+    | width == num_bytes*8: val
+    | signed: builder.create_sext(val, builder.int_type(num_bytes*8))
+    | ~else: builder.create_zext(val, builder.int_type(num_bytes*8))
+  builder.create_store(~alignment: 1, bytes, ptr)
+
+//==============================================================================
 export class IntType(width :: PosInt):
   extends Type
 
@@ -129,11 +150,10 @@ export class IntType(width :: PosInt):
           write_rhombus_int_bytes(frame, offset, val, num_bytes),
       ~read_from_pille:
         fun(ptr):
-          let builder = lowering.builder()
-          builder.create_load(~alignment: 1, builder.int_type(width), ptr),
+          read_whole_bytes(ptr, width, num_bytes),
       ~write_from_pille:
         fun(ptr, val):
-          lowering.builder().create_store(~alignment: 1, val, ptr),
+          write_whole_bytes(ptr, val, width, num_bytes, ~signed: #true),
       ~read_from_rhombus:
         fun(frame, offset):
           let unsigned = read_rhombus_int_bytes(frame, offset, num_bytes)
@@ -169,11 +189,10 @@ export class UIntType(width :: PosInt):
           write_rhombus_int_bytes(frame, offset, val, num_bytes),
       ~read_from_pille:
         fun(ptr):
-          let builder = lowering.builder()
-          builder.create_load(~alignment: 1, builder.int_type(width), ptr),
+          read_whole_bytes(ptr, width, num_bytes),
       ~write_from_pille:
         fun(ptr, val):
-          lowering.builder().create_store(~alignment: 1, val, ptr),
+          write_whole_bytes(ptr, val, width, num_bytes, ~signed: #false),
       ~read_from_rhombus:
         fun(frame, offset):
           read_rhombus_int_bytes(frame, offset, num_bytes))
