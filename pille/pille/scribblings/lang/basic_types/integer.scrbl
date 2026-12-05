@@ -281,8 +281,8 @@
 }
 
 @doc(
-  method (lhs :: BinaryInteger as α).$shl_wrap(rhs :: BinaryInteger) :: α
-  method (lhs :: BinaryInteger as α).$shr_wrap(rhs :: BinaryInteger) :: α
+  method (lhs :: BinaryInteger as α).$shl_wrap(rhs :: Integral) :: α
+  method (lhs :: BinaryInteger as α).$shr_wrap(rhs :: Integral) :: α
 ){
   Overloads the @pille_expr(<<%) and @pille_expr(>>%)
   operators for @pille_specl_bind(BinaryInteger)s, with
@@ -290,12 +290,12 @@
 }
 
 @doc(
-  method (lhs :: BinaryInteger as α).$shl_unchecked(rhs :: BinaryInteger) :: α
-  method (lhs :: BinaryInteger as α).$shr_unchecked(rhs :: BinaryInteger) :: α
+  method (lhs :: BinaryInteger as α).$shl_unchecked(rhs :: Integral) :: α
+  method (lhs :: BinaryInteger as α).$shr_unchecked(rhs :: Integral) :: α
 ){
   Overloads the @pille_expr(<<!) and @pille_expr(>>!)
-  operators for @pille_specl_bind(BinaryInteger)s, with
-  guaranteed wrapping behavior.
+  operators for @pille_specl_bind(BinaryInteger)s, where an
+  out-of-range @rhombus(rhs) is always undefined behavior.
 }
 
 @doc(

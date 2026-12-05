@@ -307,24 +307,65 @@ fun div_is_safe(lhs :: α, rhs :: α):
       (rhs != 0).all()
 
 //==============================================================================
-method (lhs :: BinaryInteger as α).$shl_unchecked(rhs :: BinaryInteger) :: α:
-  prim.shl(lhs, α.cast_exact(rhs))
+// Every shift's result has the type of its `lhs`, while its `rhs` can have any
+// `Integral` type. A `Specl` `rhs` that the shift can't accept is rejected
+// during concretization.
+//
+// Unchecked shifts convert the `rhs` to `α` with `cast_exact_unchecked`, which
+// never checks anything. An amount outside of `0..w` makes either the
+// conversion or the shift produce poison.
+method (lhs :: (Int(w) || UInt(w)) as α).$shl_unchecked(rhs :: BinaryInteger) :: α:
+  prim.shl(lhs, α.cast_exact_unchecked(rhs))
 
-method (lhs :: Int(_) as α).$shr_unchecked(rhs :: BinaryInteger) :: α:
-  prim.ashr(lhs, α.cast_exact(rhs))
+method (lhs :: (Int(w) || UInt(w)) as α).$shl_unchecked(specl rhs :: int) :: α:
+  specl.assert(rhs ≥ 0 && rhs < w)
+  prim.shl(lhs, rhs :: α)
 
-method (lhs :: UInt(_) as α).$shr_unchecked(rhs :: BinaryInteger) :: α:
-  prim.lshr(lhs, α.cast_exact(rhs))
+method (lhs :: Int(w) as α).$shr_unchecked(rhs :: BinaryInteger) :: α:
+  prim.ashr(lhs, α.cast_exact_unchecked(rhs))
+
+method (lhs :: Int(w) as α).$shr_unchecked(specl rhs :: int) :: α:
+  specl.assert(rhs ≥ 0 && rhs < w)
+  prim.ashr(lhs, rhs :: α)
+
+method (lhs :: UInt(w) as α).$shr_unchecked(rhs :: BinaryInteger) :: α:
+  prim.lshr(lhs, α.cast_exact_unchecked(rhs))
+
+method (lhs :: UInt(w) as α).$shr_unchecked(specl rhs :: int) :: α:
+  specl.assert(rhs ≥ 0 && rhs < w)
+  prim.lshr(lhs, rhs :: α)
 
 //==============================================================================
+// Wrapping shifts shift by the unsigned interpretation of the `rhs`, modulo
+// `w`. A `Specl` `rhs` has no unsigned interpretation when it's negative, so
+// it must not be.
 method (lhs :: (Int(w) || UInt(w)) as α).$shl_wrap(rhs :: BinaryInteger) :: α:
-  prim.shl(lhs, α.cast_wrap(rhs) %↓ w)
+  lhs <<! wrapped_shift_amount(lhs, rhs)
 
-method (lhs :: Int(w) as α).$shr_wrap(rhs :: BinaryInteger) :: α:
-  prim.ashr(lhs, α.cast_wrap(rhs) %↓ w)
+method (lhs :: (Int(w) || UInt(w)) as α).$shl_wrap(specl rhs :: int) :: α:
+  specl.assert(rhs ≥ 0)
+  lhs <<! (rhs % w)
 
-method (lhs :: UInt(w) as α).$shr_wrap(rhs :: BinaryInteger) :: α:
-  prim.lshr(lhs, α.cast_wrap(rhs) %↓ w)
+method (lhs :: (Int(w) || UInt(w)) as α).$shr_wrap(rhs :: BinaryInteger) :: α:
+  lhs >>! wrapped_shift_amount(lhs, rhs)
+
+method (lhs :: (Int(w) || UInt(w)) as α).$shr_wrap(specl rhs :: int) :: α:
+  specl.assert(rhs ≥ 0)
+  lhs >>! (rhs % w)
+
+// The modulus is a mask when `w` is a power of two, and nothing at all when
+// `w` exceeds every value of the `rhs`'s type. Either way, the amount is
+// below `w`, and so fits in `α`.
+fun wrapped_shift_amount(lhs :: (Int(w) || UInt(w)) as α, rhs :: (Int(ws) || UInt(ws))) :: α:
+  let amount = UInt(ws).cast_wrap(rhs)
+  α.cast_exact_unchecked(
+    cond
+    | 2**ws ≤ w:
+        amount
+    | (w ∧ (w - 1)) == 0:
+        amount ∧ (w - 1)
+    | ~else:
+        amount %! w)
 
 //==============================================================================
 method (lhs :: (Int(w) || UInt(w)) as α).$shl(rhs :: BinaryInteger) :: α:
@@ -338,8 +379,7 @@ method (lhs :: (Int(w) || UInt(w)) as α).$shl(rhs :: BinaryInteger) :: α:
       lhs <<! rhs
 
 method (lhs :: (Int(w) || UInt(w)) as α).$shl(specl rhs :: int) :: α:
-  specl.assert(rhs ≥ 0 && rhs < w)
-  lhs <<! (rhs :: α)
+  lhs <<! rhs
 
 method (lhs :: (Int(w) || UInt(w)) as α).$shr(rhs :: BinaryInteger) :: α:
   cond
@@ -352,8 +392,7 @@ method (lhs :: (Int(w) || UInt(w)) as α).$shr(rhs :: BinaryInteger) :: α:
       lhs >>! rhs
 
 method (lhs :: (Int(w) || UInt(w)) as α).$shr(specl rhs :: int) :: α:
-  specl.assert(rhs ≥ 0 && rhs < w)
-  lhs >>! (rhs :: α)
+  lhs >>! rhs
 
 //==============================================================================
 method (specl BinaryInteger as δ).cast_exact(src :: BinaryInteger as σ) :: δ:
