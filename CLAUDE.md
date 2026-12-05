@@ -38,6 +38,10 @@ All tests live in `pille/pille/tests/` and need LLVM, because they JIT-compile P
 - `#lang pille/testsuite` files (`range.rhm`, `assign.rhm`, ...) contain `test:` blocks written in Pille itself, with `assert(...)`. A test can take `~when <specl_expr>` guards, `~expect_panic`, or `~expect_concr_fail`. The module body runs every test once under each UB policy (`check`, `suppress`, `allow`), so a single failure may be reported up to three times. The implementation is in `pille-lib/pille/testsuite.rhm`.
 - Plain `#lang rhombus/static` files (`collatz.rhm`, `interop.rhm`, `spmd/*.rhm`) import `pille/hosted` and `ffi`. They define functions with `pille.fun`, call into Pille with `pille(arg :: Type, ...): body`, and compare results using Rhombus `check` forms.
 
+Tests must never execute actual undefined behavior, i.e., anything LLVM would consider undefined behavior. Managed undefined behavior is different: under the `check` and `suppress` policies it is defined (a panic, or a defined but unspecified result), so tests may and should execute it there, to check that the management works. That means testing that it panics under `ub.checked` (`~when ub.checked` with `~expect_panic`) and that it behaves as expected under `ub.suppressed`, even where that behavior is an implementation detail. Under `allow`, managed undefined behavior is actual undefined behavior, so guard such tests with `~when` to keep them from running under that policy. Unchecked operations (`+!`, `<<!`, ...) are actual undefined behavior under every policy.
+
+A test may create a poison value (LLVM's deferred undefined behavior), but only with a comment that carefully justifies it: say which operations produce poison, and why nothing depends on the poison values (they aren't branched on, stored, returned, passed to Rhombus, and so on). Pille doesn't document poison as part of the language, so the comment should also say that producing poison is an implementation detail the test relies on.
+
 ## Architecture
 
 A Pille program goes through these stages, roughly one directory each in `pille-lib/pille/private/`.
