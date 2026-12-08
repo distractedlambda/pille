@@ -101,13 +101,13 @@ method (tst :: Simd(Boolean, n)).select(thn :: α, els :: β) :: γ:
 unique_member sparse_data
 unique_member sparse_mask
 
-export struct SparseSimd(α :: type, n :: pos_int):
+export struct SparseSimd(α :: Simd.Scalar, n :: pos_int):
   $sparse_data :: Simd(α, n)
   $sparse_mask :: if ub.checked | Simd(Boolean, n) | Void
 
-coercion (src :: σ) :: δ && SparseSimd(α, n):
-  ~when !(α matches SparseSimd(_, _))
-  ~where CoercesTo(Simd(α, n)) = σ
+coercion (src :: σ) :: SparseSimd(α, n):
+  ~priority fallback
+  ~when σ coerces_to Simd(α, n)
   .{src, #true}
 
 coercion (src :: SparseSimd(UInt(ws), n)) :: δ && SparseSimd(UInt(wd), n):

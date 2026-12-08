@@ -192,7 +192,8 @@
 
 @doc(
   coercion (src :: σ) :: SparseSimd(α, n):
-    ~where CoercesTo(Simd(α, n)) = σ
+    ~priority fallback
+    ~when σ coerces_to Simd(α, n)
 ){
   Coerces @rhombus(src) to a @pille_specl_expr(SparseSimd)
   type whenever it could coerce to (or is) the corresponding
