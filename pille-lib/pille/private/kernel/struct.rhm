@@ -82,7 +82,7 @@ export defn.macro 'struct $(name :: IdentifierName) $(specl_args :: SpeclArgs) $
          specl_bind.compile(
            specl_bind.parallel_bindings($specl_args.arg.bind, ...),
            specl_arg_vals,
-           [$body.field.rhombus_type_expr, ...]))
+           fun(): [$body.field.rhombus_type_expr, ...]))
 
    define_struct_methods(
      species,
@@ -120,7 +120,7 @@ class StructSpecies(
   display_name :: Symbol,
   is_monomorphic :: Boolean,
   field_count :: Nat,
-  concretize_fields :: List -> [Type, ...],
+  concretize_fields :: List -> () -> [Type, ...],
 ):
   immutable type_maps :: PerCompiler:
     PerCompiler()
@@ -129,6 +129,7 @@ class StructSpecies(
 class StructType(
   private species :: StructSpecies,
   private specl_args :: [Any, ...],
+  private finish_concretize_fields :: () -> [Type, ...],
 ):
   extends Type
 
@@ -138,7 +139,7 @@ class StructType(
   constructor(species :: StructSpecies, specl_args :: [Any, ...]):
     let type_map = species.type_maps.get_or_init(MutableMap)
     type_map.get(specl_args, _) <| fun():
-      let ty = super()(species, specl_args)
+      let ty = super()(species, specl_args, species.concretize_fields(specl_args))
       type_map[specl_args] := ty
       ty
 
@@ -149,7 +150,7 @@ class StructType(
       ~set_cache: (cached_backing_tuple_type := _),
       fun():
         ImplicitKey.with_empty_env(_) <| fun():
-          TupleType(species.concretize_fields(specl_args)))
+          TupleType(finish_concretize_fields()))
 
   private field cached_backing_tuple_type = caches.unkeyed.init()
 
