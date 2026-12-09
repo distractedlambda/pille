@@ -48,7 +48,7 @@ meta:
   syntax_class ArgToRhombus:
     kind: ~group
     fields: rhombus_binding value_expr
-  | '$(rhombus_binding :: NonemptySequence) $(bound_as expr_meta.space: '=') $(value_expr :: specl_expr_meta.Parsed)'
+  | '$(rhombus_binding :: NonemptySequence) $(_ :: specl_expr_meta.EqualsOp) $(value_expr :: specl_expr_meta.Parsed)'
   | '$(rhombus_binding :: NonemptySequence): $(value_expr :: specl_expr_meta.Parsed)'
   | '$(id :: Identifier)':
       field rhombus_binding = id
@@ -64,7 +64,6 @@ meta:
     kind: ~sequence
     fields: normalized
     root_swap: normalized sequence
-  | '($normalized)'
   | ': $(body :: NonemptyMulti)':
       field normalized = 'block: $body'
 

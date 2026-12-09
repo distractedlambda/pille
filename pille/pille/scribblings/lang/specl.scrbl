@@ -657,8 +657,6 @@
 ){}
 
 @doc(
-  specl_expr.macro '#%rhombus $maybe_cross_args ($rhombus_expr)'
-
   specl_expr.macro '#%rhombus $maybe_cross_args:
                       $rhombus_body
                       ...'
@@ -668,7 +666,7 @@
   | ε
 
   grammar cross_arg
-  | $rhombus_bind #,(rhm_expr(=)) $specl_expr
+  | $rhombus_bind #,(pille_specl_expr(=)) $specl_expr
   | $rhombus_bind: $specl_expr
   | $id
 ){}
