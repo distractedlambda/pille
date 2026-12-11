@@ -213,11 +213,13 @@ export class Compiler(
   method define_function(
     sym :: Symbol,
     lower_type :: llvm.Context -> llvm.Type,
-    lower_body :: llvm.Function -> Any,
+    concr_lower_body :: () -> llvm.Function -> Any,
   ) :: Void:
     codegen_log.debug(@str{defining "@demangle_native_symbol(sym)"})
 
     unlinked_fn_bitcodes[sym] := delay:
+      let lower_body = concr_lower_body()
+
       let llvm_context = llvm.Context()
 
       let llvm_module = llvm.Module(llvm_context, sym)
@@ -294,20 +296,6 @@ export class Compiler(
 
       llvm_context.dispose()
       Artifact(obj, deps)
-
-  //============================================================================
-  private immutable deferred_concretizations :: MutableList:
-    MutableList[]
-
-  method defer_concretization(thunk :: () -> ~any):
-    deferred_concretizations.add(thunk)
-
-  method force_deferred_concretization():
-    guard deferred_concretizations.length() != 0 | #void
-    let first = deferred_concretizations[0]
-    deferred_concretizations.drop(1)
-    first()
-    force_deferred_concretization()
 
   //============================================================================
   Parameter.def current :: maybe(Compiler):

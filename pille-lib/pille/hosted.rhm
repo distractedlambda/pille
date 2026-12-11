@@ -199,28 +199,27 @@ fun make_stub(
             fun(llvm_ctx):
               llvm.FunctionType(llvm.VoidType(llvm_ctx), [llvm.PointerType(llvm_ctx)]),
 
-            fun(llvm_fn :: llvm.Function):
-              let builder = llvm.Builder(llvm_fn.context)
-              defer builder.dispose()
+            fun():
+              fun(llvm_fn :: llvm.Function):
+                let builder = llvm.Builder(llvm_fn.context)
+                defer builder.dispose()
 
-              llvm_fn.call_conv := llvm.CallConv.c
+                llvm_fn.call_conv := llvm.CallConv.c
 
-              let frame_ptr = llvm_fn.arguments.first!!
-              lowering.name(frame_ptr, "frame")
+                let frame_ptr = llvm_fn.arguments.first!!
+                lowering.name(frame_ptr, "frame")
 
-              let entry_bb = llvm_fn.basic_blocks.add("entry")
-              builder.position_at_end(entry_bb)
+                let entry_bb = llvm_fn.basic_blocks.add("entry")
+                builder.position_at_end(entry_bb)
 
-              lowering.with_builder(builder, _) <| fun():
-                fun terminated(): #void
-                fun unterminated(_): builder.create_ret_void()
-                lowering.handle_termination(~terminated, ~unterminated, _) <| fun():
-                  let [arg_val, ...] = read_args(frame_ptr)
-                  let res_val = body_low(Map{each dyn_arg_syms: arg_val, ...})
-                  write_result(frame_ptr, res_val)
-                  #void)
-
-          linker.compiler.force_deferred_concretization()
+                lowering.with_builder(builder, _) <| fun():
+                  fun terminated(): #void
+                  fun unterminated(_): builder.create_ret_void()
+                  lowering.handle_termination(~terminated, ~unterminated, _) <| fun():
+                    let [arg_val, ...] = read_args(frame_ptr)
+                    let res_val = body_low(Map{each dyn_arg_syms: arg_val, ...})
+                    write_result(frame_ptr, res_val)
+                    #void)
 
           let fptr = linker.function_pointer(native_sym)
           let callout = make_callout(fptr)

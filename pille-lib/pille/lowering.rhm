@@ -136,11 +136,11 @@ export fun create_internal_function(
         skip_when repr is_a Repr.Erased
         repr.llvm_type(ctx))
 
-  compiler.defer_concretization(_) <| fun():
-    let body_low = concretize_body()
-    compiler.define_function(
-      native_symbol,
-      llvm_fun_type,
+  compiler.define_function(
+    native_symbol,
+    llvm_fun_type,
+    fun():
+      let body_low = concretize_body()
       fun(llvm_fun :~ llvm.Function):
         llvm_fun.call_conv := call_conv
 
