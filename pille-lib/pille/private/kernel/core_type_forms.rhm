@@ -21,7 +21,7 @@ export specl.def Void:
   #%rhombus:
     VoidType()
 
-export specl_annot Void:
+export specl.annot Void:
   matching(Void)
 
 //==============================================================================
@@ -29,7 +29,7 @@ export specl.def Never:
   #%rhombus:
     NeverType()
 
-export specl_annot Never:
+export specl.annot Never:
   matching(Never)
 
 //==============================================================================
@@ -37,7 +37,7 @@ export specl.def Boolean:
   #%rhombus:
     BooleanType()
 
-export specl_annot Boolean:
+export specl.annot Boolean:
   matching(Boolean)
 
 //==============================================================================
@@ -48,7 +48,7 @@ export specl.fun Int(width :: pos_int):
 export specl_bind.macro 'Int($(width :: specl_bind_meta.Parsed))':
   specl_bind_meta.pack_decomposition('int_extractor', [width])
 
-export specl_annot Int:
+export specl.annot Int:
   matching(Int(_))
 
 fun int_extractor(target):
@@ -64,7 +64,7 @@ export specl.fun UInt(width :: pos_int):
   #%rhombus(width):
     UIntType(width)
 
-export specl_annot UInt:
+export specl.annot UInt:
   matching(UInt(_))
 
 export specl_bind.macro 'UInt($(width :: specl_bind_meta.Parsed))':
@@ -83,7 +83,7 @@ export specl.def Float:
   #%rhombus:
     FloatType()
 
-export specl_annot Float:
+export specl.annot Float:
   matching(Float)
 
 //==============================================================================
@@ -91,7 +91,7 @@ export specl.def Double:
   #%rhombus:
     DoubleType()
 
-export specl_annot Double:
+export specl.annot Double:
   matching(Double)
 
 //==============================================================================
@@ -102,7 +102,7 @@ export specl.fun Specl(value):
 export specl_bind.macro 'Specl($(value :: specl_bind_meta.Parsed))':
   specl_bind_meta.pack_decomposition('specl_extractor', [value])
 
-export specl_annot Specl:
+export specl.annot Specl:
   matching(Specl(_))
 
 fun specl_extractor(target):
@@ -145,10 +145,10 @@ fun make_tuple_extractor(length):
 export specl_bind.macro 'AnyTuple':
   specl_bind_meta.pack_decomposition('any_tuple_extractor')
 
-export specl_annot Tuple:
+export specl.annot Tuple:
   matching(AnyTuple)
 
-export specl_annot AnyTuple:
+export specl.annot AnyTuple:
   matching(AnyTuple)
 
 fun any_tuple_extractor(target):
@@ -169,7 +169,7 @@ fun is_scalar(target):
   | _:
       #false
 
-specl_annot Simd.Scalar:
+specl.annot Simd.Scalar:
   #%rhombus(satisfying(is_scalar))
 
 specl_bind.macro 'Simd.Scalar':
@@ -183,7 +183,7 @@ export specl_bind.macro 'Simd($(element :: specl_bind_meta.Parsed),
                               $(length :: specl_bind_meta.Parsed))':
   specl_bind_meta.pack_decomposition('simd_extractor', [element, length])
 
-export specl_annot Simd:
+export specl.annot Simd:
   matching(Simd(_, _))
 
 fun simd_extractor(target):
@@ -199,7 +199,7 @@ export specl.def RawPtr:
   #%rhombus:
     RawPtrType()
 
-export specl_annot RawPtr:
+export specl.annot RawPtr:
   matching(RawPtr)
 
 //==============================================================================
@@ -302,5 +302,5 @@ fun make_init_expr_extractor(selector, arity :~ Nat):
 
     values(&tgt_args)
 
-export specl_annot InitExpr:
+export specl.annot InitExpr:
   matching(InitExpr'_')

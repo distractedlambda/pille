@@ -3,7 +3,7 @@
 //==============================================================================
 export namespace BinaryInteger
 
-export specl_annot BinaryInteger:
+export specl.annot BinaryInteger:
   Int || UInt
 
 export specl_bind.macro 'BinaryInteger':
@@ -12,7 +12,7 @@ export specl_bind.macro 'BinaryInteger':
 //==============================================================================
 export namespace Bitwise
 
-export specl_annot Bitwise:
+export specl.annot Bitwise:
   BinaryInteger || Boolean
 
 export specl_bind.macro 'Bitwise':
@@ -21,7 +21,7 @@ export specl_bind.macro 'Bitwise':
 //==============================================================================
 export namespace Integral
 
-export specl_annot Integral:
+export specl.annot Integral:
   BinaryInteger || matching(Specl(_ :: int))
 
 export specl_bind.macro 'Integral':
@@ -30,7 +30,7 @@ export specl_bind.macro 'Integral':
 //==============================================================================
 export namespace FloatingPoint
 
-export specl_annot FloatingPoint:
+export specl.annot FloatingPoint:
   Float || Double
 
 export specl_bind.macro 'FloatingPoint':

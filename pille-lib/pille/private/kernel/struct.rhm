@@ -94,7 +94,7 @@ export defn.macro 'struct $(name :: IdentifierName) $(specl_args :: SpeclArgs) $
    def type_extractor:
      make_struct_type_extractor(species)
 
-   specl_annot $name:
+   specl.annot $name:
      $(specl_annot_meta.pack_rhombus_predicate(
          'make_struct_annot_predicate(species)'))
 

@@ -47,6 +47,14 @@
 ){}
 
 @doc(
+  global_defn.macro 'specl.annot $id_name:
+                       $specl_annot'
+
+  local_defn.macro 'specl.annot $id_name:
+                      $specl_annot'
+){}
+
+@doc(
   ~nonterminal:
     name_option: fun ~defn
 

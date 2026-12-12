@@ -82,6 +82,20 @@ test:
   specl.assert(!(15 is_a small_nat))
   specl.assert(!(-1 is_a small_nat))
 
+specl.annot small_even:
+  small_nat && matching(n when n %← 2 == 0)
+
+test:
+  specl.assert(4 is_a small_even)
+  specl.assert(!(5 is_a small_even))
+  specl.assert(!(12 is_a small_even))
+
+test:
+  specl.annot tiny:
+    small_nat && matching(n when n < 3)
+  specl.assert(2 is_a tiny)
+  specl.assert(!(3 is_a tiny))
+
 fun narrow_only(x :: Narrow): x
 
 test:

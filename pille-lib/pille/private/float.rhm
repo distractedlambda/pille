@@ -41,10 +41,10 @@ module annot_impls ~lang rhombus/static/and_meta:
 
 import self!annot_impls
 
-specl_annot Float.constant:
+specl.annot Float.constant:
   #%rhombus(annot_impls.FloatConstant)
 
-specl_annot Double.constant:
+specl.annot Double.constant:
   #%rhombus(annot_impls.DoubleConstant)
 
 //==============================================================================
