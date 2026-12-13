@@ -1,76 +1,77 @@
 #lang rhombus/static
 
 import:
-  pille/hosted open
+  pille/hosted
+  pille/in_rhombus open
 
-pille.configure_jit(~ub_policy: #'check)
+hosted.configure_jit(~ub_policy: #'check)
 
 check:
-  pille:
+  hosted.pille:
     rhombus :: UInt(32):
       42
   ~is 42
 
 check:
-  pille:
+  hosted.pille:
     rhombus(x = 4 :: UInt(32), y = 5 :: UInt(32)) :: UInt(32):
       x + y
   ~is 9
 
 check:
-  pille:
+  hosted.pille:
     rhombus:
       error("oh noes")
   ~throws "oh noes"
 
 check:
-  pille:
+  hosted.pille:
     panic("this is just a test")
     #void // TODO: support Never results here instead
   ~throws "this is just a test"
 
 check:
-  pille(x :: Int(8) = 42, y :: Int(8) = 99):
+  hosted.pille(x :: Int(8) = 42, y :: Int(8) = 99):
     x + y
   ~throws "integer overflow or underflow"
 
 check:
   // An argument without `=` passes the Pille variable with the same name.
-  pille(x :: UInt(32) = 20):
+  hosted.pille(x :: UInt(32) = 20):
     rhombus(x) :: UInt(32):
       x + 1
   ~is 21
 
 check:
   // The default result type is `Void`.
-  pille:
+  hosted.pille:
     rhombus:
       #void
   ~is #void
 
 check:
-  pille:
+  hosted.pille:
     rhombus(t = [1 :: Int(8), #true :: Boolean]) :: Tuple(Int(8), Boolean):
       let [n, b] = t
       [n + 1, !b]
   ~is [2, #false]
 
 check:
-  pille:
+  hosted.pille:
     rhombus(x = 2.5 :: Double) :: Double:
       x * 2
   ~is 5.0
 
 check:
   // The result has to be representable by the result type.
-  pille:
+  hosted.pille:
     rhombus :: UInt(8):
       256
   ~throws "argument does not satisfy annotation"
 
 check:
   // With the default `Void` result type, the body's value is discarded.
-  pille:
+  hosted.pille:
     rhombus:
       42
   ~is #void

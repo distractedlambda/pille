@@ -2,13 +2,14 @@
 
 import:
   ffi open
-  pille/hosted open
+  pille/hosted
+  pille/in_rhombus open
   pille/spmd/embedded open
 
 check:
   let len = 57
   let buf = new uint32_t[len]
-  pille(buf :: PtrMut(UInt(32)), len :: USize):
+  hosted.pille(buf :: PtrMut(UInt(32)), len :: USize):
     spmd(8):
       par_for (idx in 0..len):
         buf[idx] := 42

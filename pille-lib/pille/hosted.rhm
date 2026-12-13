@@ -1,52 +1,32 @@
 #lang rhombus/static/and_meta
 
-module only_pille_spaces ~lang pille:
-  export:
-    only_space specl_annot specl_bind specl_expr expr labeled_expr local_defn priority unique_member:
-      all_from(pille)
-
 import:
+  "private/kernel/local_defn_forms.rhm":
+    expose:
+      concretize_let_ref
+  "private/rhm_panic.rhm" open
   "private/runtime/compiler.rhm" open
   "private/runtime/global_jit.rhm" open
   "private/runtime/jit_linker.rhm" open
   "private/runtime/rhombus_interop.rhm" open
+  "private/runtime/ub_policy.rhm" open
   "private/util/defer.rhm" open
   "private/util/syntax.rhm" open
-  "private/kernel/local_defn_forms.rhm":
-    expose:
-      concretize_let_ref
+  pille
   pille/concretize open
+  pille/in_rhombus open
   pille/llvm
   pille/lowering
   rhombus/delay open
-  self!only_pille_spaces open
 
+// The `pille` form is defined as `pille_form`, since `pille` is the prefix of
+// `pille`'s bindings here
 export:
-  all_from(self!only_pille_spaces)
-
-//==============================================================================
-module pille_ext ~lang rhombus/static:
-  import:
-    "private/rhm_panic.rhm" open
-    "private/runtime/global_jit.rhm" open
-    "private/runtime/ub_policy.rhm" open
-    pille open
-
-  export:
-    Panic
-    UbPolicy
-    all_from(pille)
-    configure_jit
-
-import self!pille_ext as pille
-
-export:
-  pille
-  only_space namespace:
-    pille.Double
-    pille.Float
-    pille.Simd
-    pille.specl
+  Panic
+  UbPolicy
+  configure_jit
+  rename:
+    pille_form as pille
 
 //==============================================================================
 meta:
@@ -109,7 +89,7 @@ meta:
   | '($arg, ...)'
   | '': field [arg, ...] = []
 
-export expr.macro 'pille $(_ :: MaybeArgs: open): $body':
+expr.macro 'pille_form $(_ :: MaybeArgs: open): $body':
   let [[dyn_arg_sym, ...], [specl_arg_init, ...], [dyn_arg_init, ...], stub_body]:
     recur process_args(
       args = [arg, ...],

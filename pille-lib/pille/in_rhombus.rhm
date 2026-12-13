@@ -1,0 +1,9 @@
+#lang rhombus/static/and_meta
+
+// `rhombus/static/and_meta`, so that `pille`'s members of Rhombus's `expr`,
+// `meta`, and `syntax_parameter` extend those namespaces instead of shadowing
+// them
+import:
+  "private/reexport_spaces.rhm" open
+
+reexport_spaces pille

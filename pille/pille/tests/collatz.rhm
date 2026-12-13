@@ -2,7 +2,9 @@
 
 import:
   ffi open
-  pille/hosted open
+  pille
+  pille/hosted
+  pille/in_rhombus open
 
 //==============================================================================
 pille.fun collatz_ssa(n :: BinaryInteger) :: type_of(n):
@@ -59,7 +61,7 @@ check:
 
 //==============================================================================
 fun collatz_ssa(n :: PosInt):
-  pille(n :: UInt(64)):
+  hosted.pille(n :: UInt(64)):
     collatz_ssa(n)
 
 check:
@@ -70,7 +72,7 @@ check:
 
 //==============================================================================
 fun collatz_var(n :: PosInt):
-  pille(n :: UInt(64)):
+  hosted.pille(n :: UInt(64)):
     var n = n
     var iter :: type_of(n) = 0
     while n != 1:
@@ -89,7 +91,7 @@ check:
 
 //==============================================================================
 fun collatz_rec(n :: PosInt):
-  pille(n :: UInt(64)):
+  hosted.pille(n :: UInt(64)):
     collatz_rec_impl(n, 0 :: UInt(64))
 
 check:
@@ -100,7 +102,7 @@ check:
 
 //==============================================================================
 fun collatz_mut_rec(n :: PosInt):
-  pille(n :: UInt(64)):
+  hosted.pille(n :: UInt(64)):
     collatz_mut_rec_cond(n, 0 :: UInt(64))
 
 check:
@@ -113,7 +115,7 @@ check:
 let max_n = 128
 check:
   let results = new uint32_t[max_n]
-  pille(results :: PtrMut(UInt(32)), max_n :: UInt(32)):
+  hosted.pille(results :: PtrMut(UInt(32)), max_n :: UInt(32)):
     var n :: UInt(32) = 1
     while n ≤ max_n:
       results[n - 1] := collatz_ssa(n)

@@ -1,7 +1,8 @@
 #lang rhombus/static
 
 import:
-  pille/hosted open
+  pille/hosted
+  pille/in_rhombus open
 
 // Checks every integer division and remainder operator against exact
 // arithmetic in Rhombus, for every pair of operands of each small width
@@ -20,7 +21,7 @@ fun expected(a :: Int, b :: Int) :~ List:
 
 //==============================================================================
 fun signed_results(w :: PosInt, a :: Int, b :: Int) :~ List:
-  pille(specl w, a :: Int(w), b :: Int(w)):
+  hosted.pille(specl w, a :: Int(w), b :: Int(w)):
     [a /← b, a %← b,
      a /↓ b, a %↓ b,
      a /↑ b, a %↑ b,
@@ -48,7 +49,7 @@ check:
 
 //==============================================================================
 fun unsigned_results(w :: PosInt, a :: Int, b :: Int) :~ List:
-  pille(specl w, a :: UInt(w), b :: UInt(w)):
+  hosted.pille(specl w, a :: UInt(w), b :: UInt(w)):
     [a / b, a % b,
      a /← b, a %← b,
      a /↓ b, a %↓ b,

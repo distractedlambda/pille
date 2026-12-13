@@ -2,7 +2,8 @@
 
 import:
   ffi open
-  pille/hosted open
+  pille/hosted
+  pille/in_rhombus open
   pille/spmd/embedded open
 
 let max_n = 100_000
@@ -20,7 +21,7 @@ let reference:
 
 check:
   let results = new uint32_t[max_n]
-  pille(results :: PtrMut(UInt(32)), max_n :: UInt(32)):
+  hosted.pille(results :: PtrMut(UInt(32)), max_n :: UInt(32)):
     spmd(16):
       par_for (i in 0..max_n):
         var n :: Varying(UInt(32)) = i + 1

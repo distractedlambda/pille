@@ -1,0 +1,272 @@
+#lang rhombus/static/and_meta
+
+//==============================================================================
+// Specl definitions in a Rhombus module that opens `pille/in_rhombus`, with
+// the definition forms, the spaces' names, and their meta namespaces through
+// a plain import of `pille`
+
+module defs ~lang rhombus/static/and_meta:
+  import:
+    pille
+    pille/in_rhombus open
+
+  export:
+    width
+    twice
+    twice_width
+    facts
+
+  pille.specl.def width = 8
+
+  pille.specl.fun twice(x :: nat):
+    x * 2
+
+  pille.specl_expr.macro 'twice_width':
+    'twice(width)'
+
+  pille.specl_expr.macro 'seven':
+    pille.specl_expr_meta.pack_rhombus_expr('7')
+
+  pille.specl_bind.macro 'byte_int':
+    'UInt(8) || Int(8)'
+
+  pille.specl_annot.macro 'small_nat':
+    'nat && matching(n when n < 10)'
+
+  pille.specl.annot byte_type:
+    matching(byte_int)
+
+  pille.specl.def facts:
+    all(
+      UInt(width) == UInt(8),
+      UInt(width) is_a byte_type,
+      !(UInt(16) is_a byte_type),
+      3 is_a small_nat,
+      seven == 7,
+      UInt(width) matches (BinaryInteger && pille.Bitwise),
+      Double matches pille.FloatingPoint,
+      ub.checked || ub.suppressed || ub.allowed,
+      complex.i * complex.i == -1,
+      BinaryInteger.Containing(0, 300) == UInt(9),
+      Int(8) is_a Simd.Scalar,
+      1.5 is_a Double.constant,
+      1.5 is_a Float.constant)
+
+//==============================================================================
+// A module like `pille`, with namespaces that have members other than Pille
+// ones, and one namespace whose name Rhombus already uses, re-exported in the
+// way of `pille/in_rhombus`
+
+module fake ~lang rhombus/static/and_meta:
+  import:
+    pille
+    pille/in_rhombus open
+
+  // The names of the spaces, which `reexport_spaces` refers to
+  export:
+    only_space space:
+      pille.expr
+      pille.specl_expr
+    plain
+    rhombus_plain
+    // Rhombus's, as `pille` re-exports some
+    alias
+
+  export namespace List
+  export namespace Fresh
+  export namespace Skipped
+
+  pille.specl.def plain = 2
+  fun rhombus_plain(): 0
+
+  pille.specl.def List.three = 3
+  pille.specl.def Fresh.one = 1
+
+  pille.expr.macro 'Fresh.two':
+    '2'
+
+  fun List.hidden(): 1
+  fun Fresh.hidden(): 1
+
+  defn.macro 'Fresh.def_hidden $(id :: Identifier)':
+    'pille.specl.def $id = 0'
+
+  // Without Pille members
+  fun Skipped.zero(): 0
+  defn.macro 'Skipped.def_zero $(id :: Identifier)':
+    'def $id = 0'
+
+  // Members that the `namespace` form exports, rather than extensions
+  export namespace Inner:
+    export:
+      seven
+      hidden
+    pille.specl.def seven = 7
+    fun hidden(): 1
+
+module fake_in_rhombus ~lang rhombus/static/and_meta:
+  import:
+    pille/private/reexport_spaces open
+
+  reexport_spaces parent!fake
+
+module fake_defs ~lang rhombus/static/and_meta:
+  import:
+    parent!fake_in_rhombus open
+    pille
+    pille/hosted
+    pille/in_rhombus open
+
+  export:
+    fake_facts
+
+  pille.specl.def fake_facts:
+    all(List.three == 3, Fresh.one == 1, Inner.seven == 7, plain == 2)
+
+  check:
+    hosted.pille: Fresh.two + specl(Fresh.one + Inner.seven)
+    ~is 10
+
+  // Still Rhombus's `List`
+  check:
+    List.length([1, 2])
+    ~is 2
+
+//==============================================================================
+import:
+  pille
+  pille/hosted
+  pille/in_rhombus open
+  self!defs open
+  self!fake_defs open
+  // For `members_of`
+  self!fake_in_rhombus:
+    only_space namespace
+    only:
+      Fresh
+      Inner
+    open
+  meta:
+    lib("pille/private/namespace_members.rkt") as nsm
+    lib("racket/base.rkt") as rkt
+  // As the docs do (which can't import `pille` itself for label, since it
+  // exports different bindings at phases 0 and 1, such as `fun`)
+  meta_label:
+    pille/hosted
+    pille/in_rhombus open
+
+check:
+  hosted.pille: specl(twice_width)
+  ~is 16
+
+check:
+  hosted.pille: specl(facts)
+  ~is #true
+
+check:
+  hosted.pille: specl(fake_facts)
+  ~is #true
+
+check:
+  [hosted.UbPolicy.from_env != #false,
+   hosted.UbPolicy.check is_a hosted.UbPolicy,
+   5 is_a hosted.Panic]
+  ~is [#true, #true, #false]
+
+// Rhombus's `expr` and `meta`, extended rather than shadowed
+expr.macro 'one':
+  '1'
+
+meta.bridge two:
+  '2'
+
+check:
+  one
+  ~is 1
+
+//==============================================================================
+// The exports of a module at `phase`, as a map from the name of each space (""
+// for the default space) to the names exported in it
+expr.macro 'exports_of($(mod :: Group))':
+  'exports_at_phase_of(0, $mod)'
+
+expr.macro 'exports_at_phase_of($(phase :: Int), $(mod :: Group))':
+  let exports :~ PairList:
+    rkt.#{syntax-local-module-exports}(ModulePath(mod).s_exp())
+  let [[space, [name, ...]], ...]:
+    for List (Pair(key, syms :~ PairList) in exports):
+      def space:
+        match key
+        | _ :: Int: key == phase.unwrap() && ""
+        | Pair(key_phase, space):
+            key_phase == phase.unwrap() && to_string(space)
+        | ~else: #false
+      keep_when space
+      [space, for List (sym in syms): to_string(sym)]
+  '{$space: {$name, ...}, ...}'
+
+// The members of the namespace bound as `name` in Pille's spaces, other than
+// extensions (that is, those that a `namespace` form exports), as a map like
+// `exports_of`'s
+expr.macro 'members_of($(name :: Identifier))':
+  let members :~ Map.of(Symbol, PairList.of(Symbol)):
+    nsm.#{namespace-members}(
+      name,
+      PairList[#'#{pille/expr}, #'#{pille/local_defn}, #'#{pille/specl_expr}])
+  let by_space :~ Map.of(String, List.of(String)):
+    for values(by_space :~ Map = {}):
+      each (key, spaces) in members
+      each space in spaces
+      let space_name = to_string(space)
+      by_space ++ {space_name: [to_string(key), & by_space.get(space_name, [])]}
+  let [[space, [member, ...]], ...]:
+    for List ((space, members) in by_space): [space, members]
+  '{$space: {$member, ...}, ...}'
+
+// Not `rhombus_plain`, `alias`, `Skipped` (in any space), or the members
+// outside of Pille's spaces
+check:
+  exports_of(self!fake_in_rhombus)
+  ~is {
+    "pille/expr": {"Fresh.two"},
+    "pille/specl_expr": {"Fresh.one", "List.three", "plain"},
+    "rhombus/namespace": {"Fresh", "Inner", "List"},
+  }
+
+// `Inner.seven` is the original binding, and `Fresh.one` is an extension
+check:
+  [members_of(Inner), members_of(Fresh)]
+  ~is [{"pille/specl_expr": {"seven"}}, {}]
+
+// Only Pille's spaces, and namespaces with members in them, including
+// Rhombus's `expr`, `meta`, and `syntax_parameter`, which `pille` extends
+// with `expr.macro` and so on in `local_defn`; nothing at other phases
+check:
+  [for Set ((space, _) in exports_of(pille/in_rhombus)):
+     keep_when !space.starts_with("pille/")
+     space,
+   exports_of(pille/in_rhombus)["rhombus/namespace"],
+   exports_at_phase_of(1, pille/in_rhombus)]
+  ~is [
+    {"rhombus/namespace"},
+    {
+      "BinaryInteger", "Double", "Float", "Simd", "complex", "expr",
+      "local_defn", "meta", "specl", "specl_annot", "specl_bind", "specl_expr",
+      "syntax_parameter", "ub",
+    },
+    {},
+  ]
+
+// Nothing in the default space but the `pille` form and `Panic`, `UbPolicy`,
+// and `configure_jit`
+check:
+  [exports_of(pille/hosted)[""], exports_of(pille/hosted)["rhombus/namespace"]]
+  ~is [
+    {"Panic", "UbPolicy.from_env", "configure_jit", "pille"},
+    {"Panic", "UbPolicy"},
+  ]
+
+// No definition forms in `specl`, which `pille/in_rhombus` defines fresh
+check:
+  members_of(specl)
+  ~is {}

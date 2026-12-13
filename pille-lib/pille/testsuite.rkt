@@ -108,7 +108,7 @@ class Test(
 fun run_tests(the_tests :: [Test, ...]):
   for:
     each ub_policy in [#'check, #'suppress, #'allow]
-    hosted.pille.configure_jit(~ub_policy)
+    hosted.configure_jit(~ub_policy)
 
     each test in the_tests
     let src_str = test.srcloc?.to_report_string() || "???"
@@ -135,7 +135,7 @@ fun run_tests(the_tests :: [Test, ...]):
       | exn :: Exn.Fail:
           testing.#{test-log!}(#false)
           display_error("error evaluating test guards", exn)
-          hosted.pille.configure_jit(~ub_policy)
+          hosted.configure_jit(~ub_policy)
           #false
 
     testing.#{test-log!} <| try:
@@ -154,11 +154,11 @@ fun run_tests(the_tests :: [Test, ...]):
           test.expect_concr_fail || block:
             display_error("test failed concretization", exn)
             #false
-      | exn :: hosted.pille.Panic:
+      | exn :: hosted.Panic:
           test.expect_panic || block:
             display_error("test panicked", exn)
             #false
       | exn :: Exn.Fail:
           display_error("test failed in an unexpected manner", exn)
-          hosted.pille.configure_jit(~ub_policy)
+          hosted.configure_jit(~ub_policy)
           #false

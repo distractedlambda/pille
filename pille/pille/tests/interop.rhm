@@ -1,53 +1,55 @@
 #lang rhombus/static
 
 import:
-  pille/hosted open
+  pille
+  pille/hosted
+  pille/in_rhombus open
 
 check:
-  pille: 42
+  hosted.pille: 42
   ~is 42
 
 check:
-  pille: specl(42)
+  hosted.pille: specl(42)
   ~is 42
 
 check:
-  pille(x :: Int(32) = 42): x
+  hosted.pille(x :: Int(32) = 42): x
   ~is 42
 
 check:
-  pille(x :: Int(32) = 0, y :: Int(32) = 42): y
+  hosted.pille(x :: Int(32) = 0, y :: Int(32) = 42): y
   ~is 42
 
 fun dynamic_bit_width(width :: PosInt, val :: Int):
-  pille(specl width, val :: Int(width)): val
+  hosted.pille(specl width, val :: Int(width)): val
 
 check dynamic_bit_width(8, 42) ~is 42
 check dynamic_bit_width(16, 42) ~is 42
 check dynamic_bit_width(4, 42) ~throws "argument does not satisfy annotation"
 
 check:
-  pille(x :: Int(32) = 41, y :: Int(32) = 1): x + y
+  hosted.pille(x :: Int(32) = 41, y :: Int(32) = 1): x + y
   ~is 42
 
 fun add_by_specl(x :: Int, y :: Int):
-  pille(specl x, specl y): specl(x) + specl(y)
+  hosted.pille(specl x, specl y): specl(x) + specl(y)
 
 check add_by_specl(1, 2) ~is 3
 check add_by_specl(5, 9) ~is 14
 
 check:
-  pille(x :: UInt(8) = 21, y :: Int(16) = 21): x + y
+  hosted.pille(x :: UInt(8) = 21, y :: Int(16) = 21): x + y
   ~is 42
 
 check:
-  pille(x :: Int(32) = 5, y :: Int(32) = 7, z :: Int(32) = 9):
+  hosted.pille(x :: Int(32) = 5, y :: Int(32) = 7, z :: Int(32) = 9):
     let xy = x + y
     xy + z
   ~is 21
 
 check:
-  pille(x :: Int(32) = 5, y :: Int(32) = 7, z :: Int(32) = 9):
+  hosted.pille(x :: Int(32) = 5, y :: Int(32) = 7, z :: Int(32) = 9):
     let acc = x
     let acc = acc + y
     let acc = acc + z
@@ -55,17 +57,17 @@ check:
   ~is 21
 
 check:
-  pille(x :: Int(32) = 35):
+  hosted.pille(x :: Int(32) = 35):
     x + 7
   ~is 42
 
 check:
-  pille:
+  hosted.pille:
     128 :: Int(8)
   ~throws "incompatible types"
 
 check:
-  pille:
+  hosted.pille:
     127 :: Int(8)
   ~is 127
 
@@ -73,134 +75,134 @@ check:
 // Interoperable types
 
 check:
-  pille(x :: Double = 1): x
+  hosted.pille(x :: Double = 1): x
   ~is 1.0
 
 check:
-  pille(x :: Float = 1/2): x
+  hosted.pille(x :: Float = 1/2): x
   ~is 0.5
 
 check:
-  pille(x :: Double = 2.5, y :: Float = 0.25): x + y
+  hosted.pille(x :: Double = 2.5, y :: Float = 0.25): x + y
   ~is 2.75
 
 check:
-  pille(b :: Boolean = #true): !b
+  hosted.pille(b :: Boolean = #true): !b
   ~is #false
 
 check:
-  pille(x :: UInt(64) = 18446744073709551615): x
+  hosted.pille(x :: UInt(64) = 18446744073709551615): x
   ~is 18446744073709551615
 
 check:
-  pille(x :: Int(64) = -9223372036854775808): x
+  hosted.pille(x :: Int(64) = -9223372036854775808): x
   ~is -9223372036854775808
 
 check:
   // Integers whose width isn't a multiple of 8 still cross in whole
   // bytes, so the padding bits have to be filled in correctly.
-  pille(x :: Int(3) = 1): -x
+  hosted.pille(x :: Int(3) = 1): -x
   ~is -1
 
 check:
-  pille(x :: Int(1) = 0): x + (-1 :: Int(1))
+  hosted.pille(x :: Int(1) = 0): x + (-1 :: Int(1))
   ~is -1
 
 check:
-  pille(x :: Int(12) = 5): x - (2000 :: Int(12))
+  hosted.pille(x :: Int(12) = 5): x - (2000 :: Int(12))
   ~is -1995
 
 check:
-  pille(x :: UInt(3) = 5): x + (2 :: UInt(3))
+  hosted.pille(x :: UInt(3) = 5): x + (2 :: UInt(3))
   ~is 7
 
 check:
-  pille(x :: UInt(12) = 4000): x + (95 :: UInt(12))
+  hosted.pille(x :: UInt(12) = 4000): x + (95 :: UInt(12))
   ~is 4095
 
 check:
-  pille(x :: UInt(8) = 256): x
+  hosted.pille(x :: UInt(8) = 256): x
   ~throws "argument does not satisfy annotation"
 
 check:
-  pille(x :: UInt(8) = -1): x
+  hosted.pille(x :: UInt(8) = -1): x
   ~throws "argument does not satisfy annotation"
 
 check:
   // Tuples are represented as lists.
-  pille(t :: Tuple(Int(32), Boolean) = [5, #true]):
+  hosted.pille(t :: Tuple(Int(32), Boolean) = [5, #true]):
     [t[0] + 1, !t[1]]
   ~is [6, #false]
 
 check:
-  pille: [1 :: Int(8), [2 :: Int(8), #void]]
+  hosted.pille: [1 :: Int(8), [2 :: Int(8), #void]]
   ~is [1, [2, #void]]
 
 check:
   // Simd vectors are represented as lists of their lanes.
-  pille(v :: Simd(Int(32), 4) = [1, -2, 3, -4]): -v
+  hosted.pille(v :: Simd(Int(32), 4) = [1, -2, 3, -4]): -v
   ~is [-1, 2, -3, 4]
 
 check:
-  pille(v :: Simd(UInt(3), 3) = [1, 6, 7]): v ∧ (5 :: UInt(3))
+  hosted.pille(v :: Simd(UInt(3), 3) = [1, 6, 7]): v ∧ (5 :: UInt(3))
   ~is [1, 4, 5]
 
 check:
-  pille(v :: Simd(Double, 2) = [0.5, 2]): v * 2.0
+  hosted.pille(v :: Simd(Double, 2) = [0.5, 2]): v * 2.0
   ~is [1.0, 4.0]
 
 check:
-  pille(v :: Simd(Boolean, 3) = [#true, #false, #true]): ¬v
+  hosted.pille(v :: Simd(Boolean, 3) = [#true, #false, #true]): ¬v
   ~is [#false, #true, #false]
 
 check:
-  pille(v :: Simd(Int(8), 1) = [7]): v + 1
+  hosted.pille(v :: Simd(Int(8), 1) = [7]): v + 1
   ~is [8]
 
 check:
-  pille(t :: Tuple(Simd(Int(16), 2), Int(16)) = [[1, 2], 3]): t[0] + t[1]
+  hosted.pille(t :: Tuple(Simd(Int(16), 2), Int(16)) = [[1, 2], 3]): t[0] + t[1]
   ~is [4, 5]
 
 check:
-  pille(v :: Simd(Int(32), 4) = [1, 2, 3]): v
+  hosted.pille(v :: Simd(Int(32), 4) = [1, 2, 3]): v
   ~throws "wrong number of Simd elements"
 
 check:
-  pille(v :: Simd(UInt(8), 2) = [1, 256]): v
+  hosted.pille(v :: Simd(UInt(8), 2) = [1, 256]): v
   ~throws "argument does not satisfy annotation"
 
 check:
-  pille: specl("text")
+  hosted.pille: specl("text")
   ~is "text"
 
 check:
-  pille: #void
+  hosted.pille: #void
   ~is #void
 
 check:
   // Each distinct specialization value gets its own compilation.
   for List (w in [8, 16, 32]):
-    pille(specl w): Int(w).max_value
+    hosted.pille(specl w): Int(w).max_value
   ~is [127, 32767, 2147483647]
 
 check:
-  pille(specl.let w = 4, x :: UInt(w) = 15): x
+  hosted.pille(specl.let w = 4, x :: UInt(w) = 15): x
   ~is 15
 
 check:
-  pille(specl.let w = 4, x :: UInt(w) = 16): x
+  hosted.pille(specl.let w = 4, x :: UInt(w) = 16): x
   ~throws "argument does not satisfy annotation"
 
 check:
-  pille(specl (n :: nat) = 12): specl(n)
+  hosted.pille(specl (n :: nat) = 12): specl(n)
   ~is 12
 
 check:
-  pille(specl (n :: nat) = -12): specl(n)
+  hosted.pille(specl (n :: nat) = -12): specl(n)
   ~throws "target does not satisfy annotation"
 
 check:
-  pille: specl(using_hosted_execution)
+  hosted.pille: specl(using_hosted_execution)
   ~is #true
 
 //==============================================================================
@@ -215,50 +217,50 @@ pille.method (c :: Celsius).$to_rhombus() :: Int(32):
 pille.method (specl Celsius).$from_rhombus(d :: Int(32)) :: Celsius:
   Celsius{d}
 
-pille.configure_jit()
+hosted.configure_jit()
 
 check:
-  pille(c :: Celsius = 30): c.degrees + 1
+  hosted.pille(c :: Celsius = 30): c.degrees + 1
   ~is 31
 
 //==============================================================================
 // Panics
 
 check:
-  pille:
+  hosted.pille:
     panic("boom")
     #void
   ~throws "boom"
 
 check:
-  // A panic raises `pille.Panic`, and only aborts the current `pille`
+  // A panic raises `hosted.Panic`, and only aborts the current `hosted.pille`
   // form.
   let caught:
     try:
-      pille:
+      hosted.pille:
         panic("boom")
         #void
       #false
-      ~catch _ :: pille.Panic:
+      ~catch _ :: hosted.Panic:
         #true
-  [caught, pille: 1 :: Int(8)]
+  [caught, hosted.pille: 1 :: Int(8)]
   ~is [#true, 1]
 
 check:
-  pille(c :: Celsius = 30): Celsius{c.degrees + 1}
+  hosted.pille(c :: Celsius = 30): Celsius{c.degrees + 1}
   ~is 31
 
 //==============================================================================
 // Passing specialization values from Rhombus
 
 check:
-  pille(x :: Specl(5) = 5): x
+  hosted.pille(x :: Specl(5) = 5): x
   ~is 5
 
 check:
-  pille(x :: Specl(5) = 5): 1 :: Int(8)
+  hosted.pille(x :: Specl(5) = 5): 1 :: Int(8)
   ~is 1
 
 check:
-  pille(x :: Specl(5) = 6): 1 :: Int(8)
+  hosted.pille(x :: Specl(5) = 6): 1 :: Int(8)
   ~throws "does not match Pille specialization value"

@@ -1,30 +1,32 @@
 #lang rhombus/static
 
 import:
-  pille/hosted open
+  pille
+  pille/hosted
+  pille/in_rhombus open
 
-pille.configure_jit(~ub_policy: #'check)
-
-check:
-  (pille: pille.ub.checked) ~is #true
-  (pille: pille.ub.suppressed) ~is #false
-  (pille: pille.ub.allowed) ~is #false
-
-pille.configure_jit(~ub_policy: #'suppress)
+hosted.configure_jit(~ub_policy: #'check)
 
 check:
-  (pille: pille.ub.checked) ~is #false
-  (pille: pille.ub.suppressed) ~is #true
-  (pille: pille.ub.allowed) ~is #false
+  (hosted.pille: pille.ub.checked) ~is #true
+  (hosted.pille: pille.ub.suppressed) ~is #false
+  (hosted.pille: pille.ub.allowed) ~is #false
+
+hosted.configure_jit(~ub_policy: #'suppress)
+
+check:
+  (hosted.pille: pille.ub.checked) ~is #false
+  (hosted.pille: pille.ub.suppressed) ~is #true
+  (hosted.pille: pille.ub.allowed) ~is #false
 
 //==============================================================================
 pille.fun foo() :: Int(32):
   42
 
 check:
-  (pille: foo()) ~throws "no applicable overload"
+  (hosted.pille: foo()) ~throws "no applicable overload"
 
-pille.configure_jit()
+hosted.configure_jit()
 
 check:
-  (pille: foo()) ~is 42
+  (hosted.pille: foo()) ~is 42

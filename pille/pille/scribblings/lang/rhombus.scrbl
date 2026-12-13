@@ -6,9 +6,7 @@
     meta_label:
       ffi open
       rhombus open: only_space annot
-      pille/hosted as ~none:
-        expose:
-          pille)
+      pille/hosted)
 
 @title{Rhombus Interoperability}
 
@@ -61,7 +59,7 @@ programs.
   If the @rhombus(rhombus_body) throws an exception, then
   Pille execution is aborted, and the exception is re-thrown
   from where Pille execution was entered (i.e. the
-  dynamically-enclosing @rhm_expr(pille) form). From the
+  dynamically-enclosing @rhm_expr(hosted.pille) form). From the
   perspective of Pille, the exception escapes via
   @tt{longjmp}, and the @pille_expr(rhombus) form never
   actually returns.

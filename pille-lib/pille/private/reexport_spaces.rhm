@@ -1,0 +1,206 @@
+#lang rhombus/static/and_meta
+
+import:
+  meta:
+    "namespace_members.rkt" as nsm
+    lib("racket/base.rkt") as rkt
+
+export:
+  reexport_spaces
+
+//==============================================================================
+meta:
+  fun is_pille_space(space :: maybe(Symbol)) :: Boolean:
+    space && to_string(space).starts_with("pille/")
+
+  // How generated code refers to one of Pille's spaces, where `pfx` is the
+  // re-exported module; Pille names each of its spaces for its symbol, e.g.
+  // `specl_expr` for `pille/specl_expr`
+  fun space_ref(space :: Symbol, ctx :: Syntax) :: Syntax:
+    'pfx . $(Syntax.make_id(to_string(space).substring(6 ..), ctx))'
+
+  // The root and member of a dotted name such as `Simd.Scalar`
+  fun split_dotted(sym :: Symbol) :: maybe(List.of(String)):
+    match to_string(sym).split(".", ~trim: #false)
+    | [root, member] when root != "" && member != "": [root, member]
+    | ~else: #false
+
+  // Maps each space of `mod`'s phase-0 exports (#false for the default space)
+  // to the exported symbols
+  fun phase0_exports(
+    mod :: ModulePath,
+  ) :: Map.of(maybe(Symbol), List.of(Symbol)):
+    let all_exports :~ PairList.of(Pair.of(Any, PairList.of(Symbol))):
+      rkt.#{syntax-local-module-exports}(mod.s_exp())
+    for Map (Pair(key, syms) in all_exports):
+      def space:
+        match key
+        | 0: #false
+        | Pair(0, space): space
+        | ~else: #void
+      skip_when space == #void
+      values(space, syms.to_list())
+
+  fun namespace_names(mod :: ModulePath) :: Set.of(String):
+    let syms :~ List.of(Symbol):
+      phase0_exports(mod).get(#'#{rhombus/namespace}, [])
+    for Set (sym in syms):
+      to_string(sym)
+
+  def in_namespace_space:
+    rkt.#{make-interned-syntax-introducer}(#'#{rhombus/namespace})
+
+  fun is_bound_namespace(id :: Identifier) :: Boolean:
+    rkt.#{identifier-binding}(in_namespace_space(id, #'add)) && #true
+
+  // Imports `mod_path` as `prefix`, except for `excluded`
+  fun import_as(
+    mod_path :: Group,
+    prefix :: Identifier,
+    excluded :: List.of(Symbol),
+  ):
+    let '$ctx $_ ...' = mod_path
+    match excluded
+    | []: '$mod_path as $prefix'
+    | [sym, ...]:
+        '$mod_path as $prefix:
+           except: $(Syntax.make_id(to_string(sym), ctx)) ...'
+
+  // A `namespace` form that defines `root` with members of the namespace
+  // `pfx.root`, or extends the `root` that's bound with them if `extend`.
+  // `members` maps each member's name to the spaces to take it in. In a fresh
+  // namespace, they're `pfx.root`'s own bindings; in an extended one, they're
+  // aliases, which `bound_as` doesn't recognize. #false when there's nothing
+  // to do.
+  fun namespace_with(
+    root :: Identifier,
+    members :: Map.of(String, List.of(Symbol)),
+    ~extend: extend :: Boolean,
+  ) :: maybe(Syntax):
+    let [[member, sref, ...], ...]:
+      for List ((name, spaces) in members):
+        [Syntax.make_id(name, root),
+         & for List (space in spaces): space_ref(space, root)]
+    let exports:
+      'export:
+         only_space $sref ...:
+           pfx . $root . $member
+         ...'
+    cond
+    | members.length() == 0: !extend && 'namespace $root'
+    | extend: 'namespace ~extend $root: $exports'
+    | ~else: 'namespace $root: $exports'
+
+  // Imports `mod_path`'s namespaces with the scopes of a fresh `ns`, so that
+  // they don't conflict with any at the use site, and continues with
+  // `continue`
+  fun import_namespaces_then(continue :: Identifier, mod_path :: Group):
+    '«import:
+        $mod_path:
+          only_space namespace
+          open ~scope_like ns
+      $continue ns ($mod_path)»'
+
+//==============================================================================
+// Imports `mod_path` and exports its phase-0 bindings in Pille's spaces, along
+// with namespaces for their members. Nothing else is exported, so
+// `mod_path`'s other bindings (including those at other phases) are left for
+// importing `mod_path` some other way, e.g. behind a prefix.
+//
+// Exporting one of `mod_path`'s own namespaces would carry along all of its
+// extensions, in every space. So each namespace `N` of `mod_path` that has a
+// member (an extension `N.x`, or one that the `namespace` form exports) in one
+// of Pille's spaces is instead exported as a fresh namespace with only those
+// members, and the others (which would leave it empty) aren't exported.
+// Extensions in Pille's spaces are `mod_path`'s own bindings, which `all_from`
+// exports and which resolve through whatever namespace is bound as `N`; the
+// fresh namespace exports the other members, which are also `mod_path`'s own
+// bindings.
+//
+// Where a namespace `N` is already bound at the use site (such as Rhombus's
+// `expr`), it's extended with the other members instead (as aliases, which
+// `bound_as` doesn't recognize) and exported in the fresh one's place, so that
+// importing the re-exporting module doesn't hide the bound `N`'s members.
+// (Exporting `N.x` directly would export it as `x`, so an extension can't be
+// exported without `N`.)
+decl.macro 'reexport_spaces $(mod_path :: Group)':
+  import_namespaces_then('reexport_spaces_continue', mod_path)
+
+meta:
+  fun reexport_spaces_with(ns :: Identifier, mod_path :: Group):
+    let all_exports = phase0_exports(ModulePath(mod_path))
+    fun exports(space :: Symbol) :: List.of(Symbol):
+      all_exports.get(space, [])
+    let '$ctx $_ ...' = mod_path
+    fun ident(name :: ReadableString) :: Identifier:
+      Syntax.make_id(name, ctx)
+
+    let spaces :~ List.of(Symbol):
+      for List (space in all_exports.keys()):
+        keep_when is_pille_space(space)
+        space
+
+    let in_spaces :~ List.of(Symbol):
+      for List:
+        each space in spaces
+        each sym in exports(space)
+        sym
+    let roots :~ Set.of(String):
+      for Set:
+        each sym in in_spaces
+        def [root, _] = split_dotted(sym) || [#false, #false]
+        keep_when root
+        root
+    let portal_members :~ Map.of(String, Map.of(Symbol, PairList.of(Symbol))):
+      for Map (name in namespace_names(ModulePath(mod_path))):
+        values(
+          name,
+          nsm.#{namespace-members}(
+            Syntax.make_id(name, ns),
+            PairList[& spaces]))
+    let exported :~ List.of(String):
+      let names:
+        for Set ((name, members) in portal_members):
+          keep_when name in roots || members.length() > 0
+          name
+      names.to_list().sort()
+
+    let excluded :~ List.of(Symbol):
+      for List (sym in in_spaces):
+        keep_when:
+          match split_dotted(sym)
+          | [root, _]: !exported.contains(root)
+          | ~else: #false
+        sym
+
+    // Each namespace's members other than the extensions in Pille's spaces
+    let [namespace_form, ...]:
+      for List (name in exported):
+        let members:
+          for Map ((key, spaces) in portal_members[name]):
+            values(to_string(key), spaces.to_list())
+        let form:
+          namespace_with(
+            ident(name),
+            members,
+            ~extend: is_bound_namespace(ident(name)))
+        keep_when form
+        form
+    let [exported_name, ...] = exported.map(ident)
+    let [space_name_ref, ...]:
+      for List (space in spaces): space_ref(space, ctx)
+    '«import:
+        $(import_as(mod_path, 'pfx', excluded))
+
+      $namespace_form
+      ...
+
+      export:
+        only_space $space_name_ref ...:
+          all_from(.pfx)
+        only_space namespace:
+          $exported_name
+          ...»'
+
+decl.macro 'reexport_spaces_continue $(ns :: Identifier) ($(mod_path :: Group))':
+  reexport_spaces_with(ns, mod_path)

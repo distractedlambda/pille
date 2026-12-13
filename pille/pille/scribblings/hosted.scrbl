@@ -9,7 +9,9 @@
     only_meta 0:
       meta_label:
         ffi open
-        pille/hosted open
+        pille
+        pille/hosted
+        pille/in_rhombus open
         rhombus/and_meta open
         rhombus/delay open)
 
@@ -23,24 +25,37 @@
 
 @title{Hosted Execution}
 
-@docmodule(
-  ~use_sources: lib("pille/hosted.rhm")!pille_ext
-  ~open, pille/hosted)
+@docmodule(pille/hosted)
+@docmodule(~open, ~no_declare, pille/in_rhombus)
+
+@margin_note{
+The @rhombusmodname(pille/in_rhombus) module plays some
+tricks with namespaces to achieve its filtered exports and
+to avoid name collisions with Rhombus. The primary
+consequence is that the namespaces exported from
+@rhombusmodname(pille/in_rhombus) are not always the same as
+the corresponding exports from @rhombuslangname(pille), so
+extensions to @rhombusmodname(pille/in_rhombus)'s namespaces
+may not resolve as expected if they are imported back into a
+@rhombuslangname(pille) module.}
 
 @deftech{Hosted execution} embeds Pille code within a
 Rhombus host program, backed by a simple JIT compiler. The
-@rhombusmodname(pille/hosted) module re-exports all bindings
-from @rhombuslangname(pille) that are in Pille-specific
-spaces, and additionally exports @rhombuslangname(pille)
-itself (for qualified access to everything else).
+@rhombusmodname(pille/hosted) module provides bindings for
+entering and configuring hosted execution, while
+@rhombusmodname(pille/in_rhombus) re-exports only the
+bindings of @rhombuslangname(pille) which are in
+Pille-specific binding spaces, including those nested within
+namespaces (making it safe to @rhombus(open, ~impo) within
+@rhombuslangname(rhombus) modules).
 
 @section{Calling Pille From Rhombus}
 
 @doc(
-  expr.macro 'pille:
+  expr.macro 'hosted.pille:
                 $pille_body'
 
-  expr.macro 'pille($capture, ...):
+  expr.macro 'hosted.pille($capture, ...):
                 $pille_body'
 
   grammar capture
@@ -70,7 +85,7 @@ itself (for qualified access to everything else).
   type must be specified, and that type must be
   @tech{interoperable}. In any case, the result of the
   @rhombus(pille_body) must be of an interoperable type, and
-  it becomes the result of the @rhombus(pille) expression.
+  it becomes the result of the @rhombus(hosted.pille) expression.
 
   A @rhombus(specl_let) does not actually capture additional
   values from Rhombus, but can establish additional
@@ -80,11 +95,11 @@ itself (for qualified access to everything else).
 
   The compilation of the @rhombus(pille_body) (including
   concretization) is deferred until the first time the
-  @rhombus(pille) expression is executed; moreover, each
+  @rhombus(hosted.pille) expression is executed; moreover, each
   unique combination of @rhombus(specl_capture) values
   results in a unique compilation. All such compilations are
   cached at module scope, regardless of where the
-  @rhombus(pille) expression occurs.
+  @rhombus(hosted.pille) expression occurs.
 
   From the perspective of Rhombus, execution of the
   @rhombus(pille_body) occurs within a
@@ -102,20 +117,20 @@ itself (for qualified access to everything else).
 @section{Handling Panics}
 
 @doc(
-  class pille.Panic():
+  class hosted.Panic():
     extends Exn.Fail
 ){
   The kind of exception thrown when the body of a
-  @rhombus(pille) form panics.
+  @rhombus(hosted.pille) form panics.
 }
 
 @section{Configuring the JIT}
 
 @doc(
-  fun pille.configure_jit(
+  fun hosted.configure_jit(
     ~ub_policy:
-      ub_policy :: pille.UbPolicy:
-        pille.UbPolicy.from_env.force(),
+      ub_policy :: hosted.UbPolicy:
+        hosted.UbPolicy.from_env.force(),
   ) :: Void
 ){
   (Re)Configures the JIT used for hosted execution, while
@@ -123,7 +138,7 @@ itself (for qualified access to everything else).
   compiled code).
 
   If this function is not called prior to executing a
-  @rhombus(pille) expression, then it is as though it were
+  @rhombus(hosted.pille) expression, then it is as though it were
   called at that point with default values for all
   arguments.
 
@@ -132,13 +147,13 @@ itself (for qualified access to everything else).
   (possibly-implicit) call to this function; thus, calling
   this function is currently necessary to ensure that
   newly-defined overloads or unification rules take effect
-  for subsequent evaluations of @rhombus(pille)
+  for subsequent evaluations of @rhombus(hosted.pille)
   expressions. This is considered a bug, and should
   eventually be fixed.
 }
 
 @doc(
-  enum pille.UbPolicy
+  enum hosted.UbPolicy
   | check
   | suppress
   | allow
@@ -147,8 +162,8 @@ itself (for qualified access to everything else).
 }
 
 @doc(
-  def pille.UbPolicy.from_env
-    :: Delay.assume_of(pille.UbPolicy)
+  def hosted.UbPolicy.from_env
+    :: Delay.assume_of(hosted.UbPolicy)
 ){
   Resolves to the @tech{undefined behavior policy} implied
   by the @tt{PILLE_UB_POLICY} environment variable.

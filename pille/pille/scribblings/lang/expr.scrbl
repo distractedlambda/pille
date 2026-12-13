@@ -4,8 +4,7 @@
     "common.rhm" open
     rhombus/meta open
     meta_label:
-      pille/hosted open:
-        only_space expr)
+      pille/hosted)
 
 @title{Expressions and Control}
 
@@ -1177,7 +1176,7 @@
   automatically (with the source location of the call).
 
   When using @tech{hosted execution}, this function only
-  aborts the active @rhombus(pille) form (causing it to
+  aborts the active @rhombus(hosted.pille) form (causing it to
   throw an exception), and does not prevent subsequent
   execution of Pille code in the same process. This is
   intended mainly as an aid for unit-testing and interactive
