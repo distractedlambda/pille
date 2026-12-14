@@ -249,6 +249,20 @@
 ){}
 
 @doc(
+  specl.operator lhs in rhs:
+    ~order: equivalence
+    rhs.$contains(lhs)
+
+  specl.operator lhs ∈ rhs:
+    ~order: equivalence
+    rhs.$contains(lhs)
+
+  specl.operator lhs ∉ rhs:
+    ~order: equivalence
+    ¬(lhs ∈ rhs)
+){}
+
+@doc(
   specl.operator lhs ⊆ rhs:
     ~order: equivalence
     rhs.$contains_all(lhs)

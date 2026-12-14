@@ -209,9 +209,17 @@ export operator lhs in rhs:
   ~transparent
   rhs.$contains(lhs)
 
+export specl.operator lhs in rhs:
+  ~order: equivalence
+  rhs.$contains(lhs)
+
 export operator lhs ∉ rhs:
   ~order: equivalence
   ~transparent
+  ¬(lhs in rhs)
+
+export specl.operator lhs ∉ rhs:
+  ~order: equivalence
   ¬(lhs in rhs)
 
 //==============================================================================
