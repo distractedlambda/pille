@@ -344,6 +344,13 @@ test:
   ~expect_concr_fail
   same_type(1 :: Int(8), 2 :: Int(16))
 
+test:
+  specl.assert(Int(5) matches !UInt(_))
+  specl.assert(!(UInt(5) matches !UInt(_)))
+  specl.assert(Int(5) matches Int(!7))
+  specl.assert(!(Int(5) matches Int(!5)))
+  specl.assert(!(Int(5) matches UInt(!7)))
+
 //==============================================================================
 // Errors and assertions
 

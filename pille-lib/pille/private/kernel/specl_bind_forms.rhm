@@ -108,5 +108,28 @@ export specl_bind.macro 'equal_to($spexp)':
 
 //==============================================================================
 export specl_bind.macro '! $rhs':
+  ~all_stx: stx
   ~order: logical_negation
-  'x when !(x matches $rhs)'
+  specl_bind_meta.pack_decomposition(
+    'negation_extractor(
+       $(stx.srcloc()),
+       fun(tgt):
+         $(specl_bind_meta.compile(rhs, 'tgt', '#void')))')
+
+fun negation_extractor(srcloc, matcher):
+  fun(tgt):
+    let matched = try:
+      matcher(tgt)
+      #true
+      ~catch
+      | _ :: Exn.Fail.Concretize.Recoverable:
+          #false
+    cond
+    | matched:
+        error(
+          ~srcloc,
+          ~exn: Exn.Fail.Concretize.Recoverable,
+          "negated sub-binding matches",
+          error.val(~label: "target", tgt))
+    | ~else:
+        values()
