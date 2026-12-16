@@ -109,4 +109,4 @@ export specl_bind.macro 'equal_to($spexp)':
 //==============================================================================
 export specl_bind.macro '! $rhs':
   ~order: logical_negation
-  'x when x matches $rhs'
+  'x when !(x matches $rhs)'
