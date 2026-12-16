@@ -371,6 +371,11 @@
 ){}
 
 @doc(
+  specl_bind.macro '! $specl_bind'
+  operator_order: ~order: logical_negation
+){}
+
+@doc(
   specl_bind.macro '$lhs_specl_bind as $id'
 
   specl_bind.macro 'as'

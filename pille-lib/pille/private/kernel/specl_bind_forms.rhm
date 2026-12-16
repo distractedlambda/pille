@@ -105,3 +105,8 @@ export specl_bind.macro 'equal_to($spexp)':
   specl_bind_meta.pack_equal_to(
     specl_expr_meta.as_rhombus_expr(
       spexp))
+
+//==============================================================================
+export specl_bind.macro '! $rhs':
+  ~order: logical_negation
+  'x when x matches $rhs'
