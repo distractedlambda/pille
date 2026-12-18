@@ -37,6 +37,22 @@ export specl_bind.macro 'FloatingPoint':
   '_ :: FloatingPoint'
 
 //==============================================================================
+export namespace Erased
+
+export specl.annot Erased:
+  matching(α :: type when is_erased(α))
+
+export specl_bind.macro 'Erased':
+  '_ :: Erased'
+
+specl.fun is_erased(α :: type):
+  #%rhombus(α):
+    import:
+      pille/concretize open
+      rhombus/static open
+    Type.repr(α) is_a Repr.Erased
+
+//==============================================================================
 export specl_bind.macro 'CoercesTo($δ)':
   'σ :: type when type_of(faux(σ) :: ($δ))'
 

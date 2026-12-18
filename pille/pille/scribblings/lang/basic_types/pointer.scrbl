@@ -29,10 +29,10 @@
 }
 
 @doc(
-  method (ptr :: RawPtr).load(specl α :: type) :: α
+  method (ptr :: RawPtr).load(specl (α :: type) && !Erased) :: α
 
   method (ptr :: RawPtr).load(
-    specl α :: type,
+    specl (α :: type) && !Erased,
     specl align :: alignment,
   ) :: α
 ){
@@ -47,10 +47,10 @@
 }
 
 @doc(
-  method (ptr :: RawPtr).store(value :: α) :: Void
+  method (ptr :: RawPtr).store(value :: α && !Erased) :: Void
 
   method (ptr :: RawPtr).store(
-    value :: α,
+    value :: α && !Erased,
     specl align :: alignment,
   ) :: Void
 ){
@@ -358,6 +358,11 @@ representing a contiguous span of memory.
 
 @//=============================================================================
 @section{Inspecting Memory Layout}
+
+@doc(
+  specl_annot.macro 'Erased'
+  specl_bind.macro 'Erased'
+){}
 
 @doc(
   specl_annot.macro 'alignment'

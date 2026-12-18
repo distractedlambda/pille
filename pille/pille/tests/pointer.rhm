@@ -331,6 +331,64 @@ check:
   ~is #void
 
 //==============================================================================
+// Erased types
+
+check:
+  hosted.pille:
+    specl.assert(Void matches Erased)
+    specl.assert(Never matches Erased)
+    specl.assert(Specl(5) matches Erased)
+    specl.assert(Tuple() matches Erased)
+    specl.assert(UInt(8) matches !Erased)
+    specl.assert(Tuple(UInt(8), Void) matches !Erased)
+    specl.assert(Ptr(Void) matches !Erased)
+    specl.assert(!(Ptr(Void) matches PtrTo(_)))
+    specl.assert(!(PtrMut(Specl(5)) matches PtrTo(_)))
+    #void
+  ~is #void
+
+check:
+  // A literal has an erased `Specl` type, so storing one through a raw
+  // pointer would store nothing.
+  let buf = make_buffer(1)
+  hosted.pille(p :: RawPtr = buf):
+    p.store(5)
+  ~throws "negated sub-binding matches"
+
+check:
+  let buf = make_buffer(1)
+  hosted.pille(p :: RawPtr = buf):
+    p.store(#void, 4)
+  ~throws "negated sub-binding matches"
+
+check:
+  let buf = make_buffer(1)
+  hosted.pille(p :: RawPtr = buf):
+    p.load(Void)
+  ~throws "negated sub-binding matches"
+
+check:
+  let buf = make_buffer(1)
+  hosted.pille(p :: RawPtr = buf):
+    Ptr(Void).from_raw(p)
+    #void
+  ~throws "negated sub-binding matches"
+
+check:
+  // Pointers to erased types can be formed, but not used.
+  let buf = make_buffer(1)
+  hosted.pille(p :: RawPtr = buf):
+    let q = PtrMut(Specl(5)){p}
+    q[] := 5
+  ~throws "negated sub-binding matches"
+
+check:
+  let buf = make_buffer(1)
+  hosted.pille(p :: Ptr(Void) = buf):
+    #void
+  ~throws "Rhombus interop unsupported"
+
+//==============================================================================
 // `inout` arguments use call-by-value-result
 
 check:
