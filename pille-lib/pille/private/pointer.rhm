@@ -46,27 +46,27 @@ method (ptr :: RawPtr).store(value :: α && !Erased, specl align :: alignment) :
 
 //==============================================================================
 method (ptr :: RawPtr).$add(offset :: Int(_)) :: RawPtr:
-  let offset = ISize.cast_exact(offset)
   cond
   | ub.allowed:
-      prim.ptradd ~inbounds (ptr, offset)
+      ptr +! offset
   | ub.suppressed:
-      prim.ptradd(ptr, offset)
+      ptr +% offset
   | ub.checked:
-      let new = prim.ptradd(ptr, offset)
+      let offset = ISize.cast_exact(offset)
+      let new = ptr +% offset
       if (offset > 0 && new ≤ ptr) || (offset < 0 && new ≥ ptr)
       | panic("pointer arithmetic overflow/underflow")
       | new
 
 method (ptr :: RawPtr).$add(offset :: UInt(_)) :: RawPtr:
-  let offset = USize.cast_exact(offset)
   cond
   | ub.allowed:
-      prim.ptradd ~inbounds ~nuw (ptr, offset)
+      ptr +! offset
   | ub.suppressed:
-      prim.ptradd(ptr, offset)
+      ptr +% offset
   | ub.checked:
-      let new = prim.ptradd(ptr, offset)
+      let offset = USize.cast_exact(offset)
+      let new = ptr +% offset
       if new < ptr
       | panic("pointer arithmetic overflow")
       | new
@@ -81,11 +81,48 @@ method (ptr :: RawPtr).$add(specl offset :: int) :: RawPtr:
       ptr + (offset :: ISize)
 
 //==============================================================================
+method (ptr :: RawPtr).$add_unchecked(offset :: Int(_)) :: RawPtr:
+  prim.ptradd ~inbounds (ptr, ISize.cast_exact_unchecked(offset))
+
+method (ptr :: RawPtr).$add_unchecked(offset :: UInt(_)) :: RawPtr:
+  prim.ptradd ~inbounds ~nuw (ptr, USize.cast_exact_unchecked(offset))
+
+method (ptr :: RawPtr).$add_unchecked(specl offset :: int) :: RawPtr:
+  cond
+  | offset == 0:
+      ptr
+  | offset > 0:
+      ptr +! (offset :: USize)
+  | offset < 0:
+      ptr +! (offset :: ISize)
+
+//==============================================================================
+method (ptr :: RawPtr).$add_wrap(offset :: BinaryInteger) :: RawPtr:
+  prim.ptradd(ptr, ISize.cast_wrap(offset))
+
+method (ptr :: RawPtr).$add_wrap(specl offset :: int) :: RawPtr:
+  ptr +% ISize.cast_wrap(offset)
+
+//==============================================================================
 method (ptr :: RawPtr).$sub(amount :: BinaryInteger) :: RawPtr:
   ptr + (- ISize.cast_exact(amount))
 
 method (ptr :: RawPtr).$sub(specl amount :: int) :: RawPtr:
   ptr + (-amount)
+
+//==============================================================================
+method (ptr :: RawPtr).$sub_unchecked(amount :: BinaryInteger) :: RawPtr:
+  ptr +! (-! ISize.cast_exact_unchecked(amount))
+
+method (ptr :: RawPtr).$sub_unchecked(specl amount :: int) :: RawPtr:
+  ptr +! (-amount)
+
+//==============================================================================
+method (ptr :: RawPtr).$sub_wrap(amount :: BinaryInteger) :: RawPtr:
+  ptr +% (-% ISize.cast_wrap(amount))
+
+method (ptr :: RawPtr).$sub_wrap(specl amount :: int) :: RawPtr:
+  ptr +% (-amount)
 
 //==============================================================================
 method (ptr :: RawPtr).$eq(other :: RawPtr) :: Boolean:
@@ -159,11 +196,42 @@ method (ptr :: φ && PtrTo(α)).$add(specl offset :: int) :: φ:
   .{ptr.raw + offset * α.byte_stride}
 
 //==============================================================================
+method (ptr :: φ && PtrTo(α)).$add_unchecked(offset :: Int(_)) :: φ:
+  .{ptr.raw +! ISize.cast_exact_unchecked(offset) *! α.byte_stride}
+
+method (ptr :: φ && PtrTo(α)).$add_unchecked(offset :: UInt(_)) :: φ:
+  .{ptr.raw +! USize.cast_exact_unchecked(offset) *! α.byte_stride}
+
+method (ptr :: φ && PtrTo(α)).$add_unchecked(specl offset :: int) :: φ:
+  .{ptr.raw +! offset * α.byte_stride}
+
+//==============================================================================
+method (ptr :: φ && PtrTo(α)).$add_wrap(offset :: BinaryInteger) :: φ:
+  .{ptr.raw +% ISize.cast_wrap(offset) *% α.byte_stride}
+
+method (ptr :: φ && PtrTo(α)).$add_wrap(specl offset :: int) :: φ:
+  .{ptr.raw +% offset * α.byte_stride}
+
+//==============================================================================
 method (ptr :: φ && PtrTo(α)).$sub(amount :: BinaryInteger) :: φ:
   ptr + (- ISize.cast_exact(amount))
 
 method (ptr :: φ && PtrTo(α)).$sub(specl amount :: int) :: φ:
   ptr + (-amount)
+
+//==============================================================================
+method (ptr :: φ && PtrTo(_)).$sub_unchecked(amount :: BinaryInteger) :: φ:
+  ptr +! (-! ISize.cast_exact_unchecked(amount))
+
+method (ptr :: φ && PtrTo(_)).$sub_unchecked(specl amount :: int) :: φ:
+  ptr +! (-amount)
+
+//==============================================================================
+method (ptr :: φ && PtrTo(_)).$sub_wrap(amount :: BinaryInteger) :: φ:
+  ptr +% (-% ISize.cast_wrap(amount))
+
+method (ptr :: φ && PtrTo(_)).$sub_wrap(specl amount :: int) :: φ:
+  ptr +% (-amount)
 
 //==============================================================================
 method (ptr :: φ && PtrTo(α)).$eq(other :: φ) :: Boolean:

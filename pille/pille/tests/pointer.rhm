@@ -459,6 +459,93 @@ check:
   ~is [10, 20]
 
 //==============================================================================
+// Pointer arithmetic overflow
+//
+// These rely on buffers having addresses below 2^63, as user-space
+// addresses do on the platforms Pille supports.
+
+check:
+  let buf = make_buffer(1)
+  hosted.pille(r :: RawPtr = buf):
+    let min :: ISize = ISize.min_value
+    r + min
+  ~throws "pointer arithmetic overflow/underflow"
+
+check:
+  let buf = make_buffer(1)
+  hosted.pille(r :: RawPtr = buf):
+    let min :: ISize = ISize.min_value
+    let max :: ISize = ISize.max_value
+    (r +% min) + max
+  ~throws "pointer arithmetic overflow/underflow"
+
+check:
+  let buf = make_buffer(1)
+  hosted.pille(r :: RawPtr = buf):
+    let max :: USize = USize.max_value
+    r + max
+  ~throws "pointer arithmetic overflow"
+
+check:
+  let buf = make_buffer(1)
+  hosted.pille(r :: RawPtr = buf):
+    let half :: USize = 2**63
+    (r +% half) + half
+  ~throws "pointer arithmetic overflow"
+
+check:
+  // Scaling an offset by the element stride can overflow too.
+  let buf = make_buffer(1)
+  hosted.pille(p :: Ptr(UInt(32)) = buf):
+    let quarter :: USize = 2**62
+    p + quarter
+  ~throws "integer overflow or underflow"
+
+//==============================================================================
+// Wrapping and unchecked arithmetic
+
+check:
+  let buf = make_buffer(4)
+  hosted.pille(p :: Ptr(UInt(32)) = buf):
+    let i :: Int(8) = 1
+    let u :: UInt(64) = 2
+    [(p +! 3)[], (p +! i)[], (p +! u)[],
+     ((p +! 3) -! 1)[], ((p +! 3) -! i)[], ((p +! 3) -! u)[],
+     (p +% 3)[], (p +% i)[], (p +% u)[],
+     ((p +% 3) -% 1)[], ((p +% 3) -% i)[], ((p +% 3) -% u)[]]
+  ~is [30, 10, 20, 20, 20, 10,
+       30, 10, 20, 20, 20, 10]
+
+check:
+  let buf = make_buffer(4)
+  hosted.pille(r :: RawPtr = buf):
+    let i :: Int(8) = 4
+    let u :: UInt(64) = 8
+    [(r +! 12).load(UInt(32)), (r +! i).load(UInt(32)), (r +! u).load(UInt(32)),
+     ((r +! 12) -! 4).load(UInt(32)), ((r +! 12) -! i).load(UInt(32)),
+     ((r +! 12) -! u).load(UInt(32)),
+     (r +% 12).load(UInt(32)), (r +% i).load(UInt(32)), (r +% u).load(UInt(32)),
+     ((r +% 12) -% 4).load(UInt(32)), ((r +% 12) -% i).load(UInt(32)),
+     ((r +% 12) -% u).load(UInt(32))]
+  ~is [30, 10, 20, 20, 20, 10,
+       30, 10, 20, 20, 20, 10]
+
+check:
+  // Wrapping arithmetic never panics, and wraps around the address space.
+  let buf = make_buffer(1)
+  hosted.pille(p :: Ptr(UInt(32)) = buf, r :: RawPtr = buf):
+    let min :: ISize = ISize.min_value
+    let quarter :: USize = 2**62
+    [(r +% min) +% min == r,
+     (r -% min) -% min == r,
+     (r +% USize.max_value) +% 1 == r,
+     p +% quarter == p,
+     p -% quarter == p,
+     p +% 2**62 == p,
+     p -% 2**62 == p]
+  ~is [#true, #true, #true, #true, #true, #true, #true]
+
+//==============================================================================
 // Returning typed pointers and slices to Rhombus
 
 check:

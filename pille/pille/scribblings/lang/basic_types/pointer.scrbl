@@ -103,6 +103,18 @@
 }
 
 @doc(
+  method (ptr :: RawPtr).$add_unchecked(offset :: Integral) :: RawPtr
+
+  method (ptr :: RawPtr).$sub_unchecked(amount :: Integral) :: RawPtr
+){}
+
+@doc(
+  method (ptr :: RawPtr).$add_wrap(offset :: Integral) :: RawPtr
+
+  method (ptr :: RawPtr).$sub_wrap(amount :: Integral) :: RawPtr
+){}
+
+@doc(
   method (ptr :: RawPtr).$eq(other :: RawPtr) :: Boolean
   method (ptr :: RawPtr).$ne(other :: RawPtr) :: Boolean
   method (ptr :: RawPtr).$lt(other :: RawPtr) :: Boolean
@@ -204,6 +216,18 @@
   @rhombus(offset) or @rhombus(amount) is scaled by
   @pille_specl_expr(α.byte_stride).
 }
+
+@doc(
+  method (ptr :: φ && PtrTo(α)).$add_unchecked(offset :: Integral) :: φ
+
+  method (ptr :: φ && PtrTo(α)).$sub_unchecked(amount :: Integral) :: φ
+){}
+
+@doc(
+  method (ptr :: φ && PtrTo(α)).$add_wrap(offset :: Integral) :: φ
+
+  method (ptr :: φ && PtrTo(α)).$sub_wrap(amount :: Integral) :: φ
+){}
 
 @doc(
   method (ptr :: PtrTo(α)).$index_read() :: α
