@@ -612,10 +612,10 @@ method (mask :: Simd(Boolean, n)).sparse_ge(lhs :: α, rhs :: β) :: SparseSimd(
 fun check_align
 | (ptr :: RawPtr, specl align :: alignment) :: Void:
     // FIXME: deduplicate this code
-    unless prim.ptrtoint(ptr, ~to: USize) % align == 0
+    unless prim.ptrtoaddr(ptr, ~to: USize) % align == 0
     | panic("misaligned pointer")
 | (mask :: Simd(Boolean, n), ptrs :: Simd(RawPtr, n), specl align :: alignment) :: Void:
-    let ptr_ints = prim.ptrtoint(ptrs, ~to: Simd(USize, n))
+    let ptr_ints = prim.ptrtoaddr(ptrs, ~to: Simd(USize, n))
     let misalignments = ptr_ints ∧ (align - 1)
     let misaligned = mask.select(misalignments != 0, #false)
     when misaligned.any() | panic("misaligned pointer")

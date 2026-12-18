@@ -233,6 +233,7 @@ export veneer Builder(this :: satisfying(#{LLVMBuilderRef?})):
     create_si2fp: LLVMBuildSIToFP
     create_fptrunc: LLVMBuildFPTrunc
     create_fpext: LLVMBuildFPExt
+    create_ptrtoaddr: LLVMBuildPtrToAddr
     create_ptrtoint: LLVMBuildPtrToInt
     create_inttoptr: LLVMBuildIntToPtr
     create_bitcast: LLVMBuildBitCast

@@ -627,6 +627,16 @@
   LLVMBuildBitCast
   LLVMBuildAddrSpaceCast)
 
+;; The C API has no dedicated builder function for `ptrtoaddr`.
+(define-llvm LLVMBuildPtrToAddr
+  (_fun _LLVMBuilderRef
+        [_int = 69] ; LLVMPtrToAddr
+        _LLVMValueRef
+        _LLVMTypeRef
+        _string/symbol/utf-8
+        -> _LLVMValueRef)
+  #:c-id LLVMBuildCast)
+
 (define-llvm LLVMBuildPhi
   (_fun _LLVMBuilderRef
         _LLVMTypeRef

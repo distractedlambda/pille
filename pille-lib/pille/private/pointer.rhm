@@ -10,7 +10,7 @@ import:
 
 //==============================================================================
 fun check_align(ptr :: RawPtr, specl align :: alignment) :: Void:
-  unless prim.ptrtoint(ptr, ~to: USize) % align == 0
+  unless prim.ptrtoaddr(ptr, ~to: USize) % align == 0
   | panic("misaligned pointer")
 
 //==============================================================================

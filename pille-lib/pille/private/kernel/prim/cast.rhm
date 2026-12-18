@@ -44,6 +44,7 @@ export cast_ops:
   fptoui_sat create_fp2ui_sat
   fptrunc create_fptrunc
   inttoptr create_inttoptr
+  ptrtoaddr create_ptrtoaddr
   ptrtoint create_ptrtoint
   sext create_sext
   sitofp create_si2fp
