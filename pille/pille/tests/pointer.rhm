@@ -133,6 +133,19 @@ check:
   ~is 0x01020304
 
 check:
+  // An alignment must be a positive power of two.
+  let buf = make_buffer(1)
+  hosted.pille(p :: RawPtr = buf):
+    p.load(UInt(32), 0)
+  ~throws "target does not satisfy annotation"
+
+check:
+  let buf = make_buffer(1)
+  hosted.pille(p :: RawPtr = buf):
+    p.store(1 :: UInt(32), 3)
+  ~throws "target does not satisfy annotation"
+
+check:
   let buf = make_buffer(2)
   hosted.pille(p :: RawPtr = buf):
     (p + 1).load(UInt(32))

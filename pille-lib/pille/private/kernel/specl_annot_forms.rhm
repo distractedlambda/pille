@@ -69,7 +69,7 @@ export rhombus_annots:
   type: Type
 
 fun is_alignment(n):
-  guard.let n :: Int.in(0..0xFFFF_FFFF) = n | #false
+  guard.let n :: Int.in(1..0xFFFF_FFFF) = n | #false
   n == (1 bits.(<<) (bits.length(n) - 1))
 
 //==============================================================================
