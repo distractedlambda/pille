@@ -185,15 +185,19 @@ method (ptr :: φ && PtrTo(α)).$ge(other :: φ) :: Boolean:
   ptr.raw ≥ other.raw
 
 //==============================================================================
+// Dereferencing goes through `RawPtr.load` and `RawPtr.store`, which check
+// alignment under the `check` policy. A typed pointer should already be
+// aligned, but nothing prevents constructing a misaligned one yet: its
+// constructor is public, and a typed pointer loaded from memory is unchecked.
 method (ptr :: PtrTo(α)).$index_read() :: α:
-  prim.load(α, if ub.suppressed | 1 | α.byte_align, ptr)
+  ptr.raw.load(α)
 
 method (ptr :: PtrTo(α)).$index_read(idx :: Integral) :: α:
   (ptr + idx)[]
 
 //==============================================================================
 method (ptr :: PtrMut(α && !Erased)).$index_write(value :: α) :: Void:
-  prim.store(if ub.suppressed | 1 | α.byte_align, ptr, value)
+  ptr.raw.store(value)
 
 method (ptr :: PtrMut(α && !Erased)).$index_write(idx :: Integral, value :: α) :: Void:
   (ptr + idx)[] := value

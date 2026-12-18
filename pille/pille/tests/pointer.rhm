@@ -194,6 +194,41 @@ check:
   ~throws "misaligned pointer"
 
 check:
+  // A typed pointer's constructor doesn't check alignment, but dereferencing
+  // does.
+  let buf = make_buffer(4)
+  hosted.pille(p :: RawPtr = buf):
+    let q = Ptr(UInt(32)){p + 1}
+    q[]
+  ~throws "misaligned pointer"
+
+check:
+  let buf = make_buffer(4)
+  hosted.pille(p :: RawPtr = buf):
+    let q :: PtrMut(UInt(32)) = .{p + 2}
+    q[] := 1
+  ~throws "misaligned pointer"
+
+check:
+  // Neither does loading a typed pointer from memory.
+  let buf = new uint64_t[2]
+  hosted.pille(p :: RawPtr = buf):
+    (p + 8).store(p + 1)
+    let q = (p + 8).load(Ptr(UInt(32)))
+    q[]
+  ~throws "misaligned pointer"
+
+check:
+  // Assigned values are coerced to the element type before being stored.
+  let buf = new uint32_t[1]
+  mem buf[0] := 0xFFFFFFFF
+  hosted.pille(p :: PtrMut(UInt(32)) = buf):
+    p[] := (22 :: UInt(8))
+    #void
+  read_buffer(buf, 1)
+  ~is [22]
+
+check:
   // Raw pointers can be passed back to Rhombus.
   let buf = make_buffer(4)
   let p :~ ptr_t:
