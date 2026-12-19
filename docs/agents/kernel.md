@@ -198,7 +198,33 @@ that depend on the element's size reject them. Dereferencing goes through
 `value :: !Erased as α`), and offsets and differences, on scalar, `Simd`,
 `SparseSimd`, and `Varying` pointers, match `PtrTo(!Erased as α)`, because an
 erased type's `byte_stride` is 0. Give any new operation that scales by
-`α.byte_stride` the same constraint.
+`α.byte_stride` the same constraint. Allocation (`PtrMut(α).alloc()`,
+`SliceMut(α).alloc(n)`, ...) also requires `!Erased`, with the constraint in
+the receiver pattern (`specl PtrMut(!Erased as α)`), so that an erased type
+fails dispatch rather than the lazily concretized body. Library code that knows
+a pointer is valid, such as a fresh allocation in `PtrMut(α).new` and
+`SliceMut(α).fill_new`, stores with `prim.store` to skip the checks that
+`RawPtr.store` makes under `check`; that lets `fill_new`'s loop vectorize.
+
+**A function in a type's namespace.** `fun PtrMut.new(init)` lives in a
+namespace `PtrMut` (`export namespace PtrMut` next to the struct in
+`pointer.rhm`), which only binds the namespace space. `PtrMut(α).new(init)` is
+still a method call on `Specl(PtrMut(α))`, and a dotted reference to a name
+that the namespace doesn't have, like `Float.cast(x)` (`float.rhm` declares
+`namespace Float`), falls back to a method call on the type. A new exported
+namespace shows up in `pille/in_rhombus`'s exports, which `in_rhombus.rhm`
+lists, so update that test.
+
+**Dynamic allocation** (`RawPtr.alloc`, `PtrMut(α).alloc`, `PtrMut(α).new`,
+`PtrMut.new`, the `RawSlice` and `SliceMut` counterparts, and `.free()` on
+each) uses the C library's allocator. `RawPtr.alloc(size, align)` does the
+work: `malloc` when `align` is at most `malloc_align` (twice a pointer's size)
+and at most `size`, otherwise `aligned_alloc` with the alignment raised to a
+pointer's size and the size rounded up to a multiple of it (macOS requires
+both). An alignment that isn't a power of two (or is 0) panics under `check`
+and `suppress` (pattern 3 below). Allocation failure, including an
+overflowing size computation, panics under every policy, since it isn't
+undefined behavior; so no allocation returns null unless its size is 0.
 
 ### Specl definitions
 
@@ -414,13 +440,15 @@ identical types (`binop` asserts it).
 | `compare.rhm` | `icmp_eq` … `icmp_uge`, `fcmp_*`; the result is `Boolean` or `Simd(Boolean, n)` |
 | `overflow.rhm` | `sadd_with_overflow`, `uadd_with_overflow`, and the same for `sub` and `mul`; the result is `Tuple(T, Boolean)` |
 | `mem.rhm` | `load(T, align, ptr)`, `store(align, ptr, v)`, `ptradd(ptr, off)` with `~inbounds`, `~nusw`, `~nuw` |
+| `alloc.rhm` | `malloc(size)`, `aligned_alloc(align, size)`, `free(ptr)`: calls to the C library's functions (`USize` operands, `RawPtr` results), which the primitive declares in the module being lowered into (see `compiler.md`) |
 | `unop.rhm` | `not`, `fneg`, `fabs`, `sqrt`, `floor`, `ceil`, `ftrunc`, `ctpop`, `bswap`, `bitreverse`, `sin`, `cos`, ... |
 | `misc.rhm` | `zeroes(T)`, `constant_int(T, n)`, `constant_fp`, `poison`, `conjure`, `iota`, `unreachable`, `trap`, `retype(v, ~to: T)`, `select(c, a, b)`, `repr_equivalent`, `is_optimization_constant`, `fma` |
 | `simd.rhm` | `splat`, reductions, `vp_*`, `masked_load`, `masked_store`, `masked_gather`, `masked_scatter` |
 | `tuple.rhm` | `tuple_get(t, idx)`, `tuple_set(t, idx, v)` |
 
 A new primitive builds an `Expr` with a lowering closure (see `compiler.md`);
-copy the closest existing one.
+copy the closest existing one. To call a C function, copy `alloc.rhm`'s
+`c_function`, which finds or adds the declaration.
 
 ## Pitfalls
 

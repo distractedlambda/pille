@@ -1,0 +1,262 @@
+#lang pille/testsuite
+
+// See also `alloc_hosted.rhm`, which checks panic messages, and allocation
+// failures that need the pointer to escape.
+
+fun address(ptr :: RawPtr) :: USize:
+  USize.cast_wrap(ptr -% RawPtr.null)
+
+struct Pair:
+  a :: Int(32)
+  b :: Double
+
+//==============================================================================
+// Untyped allocation
+
+test:
+  let p = RawPtr.alloc(16, 8)
+  assert(type_of(p) == RawPtr)
+  assert(!p.is_null)
+  p.store(5 :: UInt(64))
+  (p + 8).store(7 :: UInt(64))
+  assert(p.load(UInt(64)) == 5)
+  assert((p + 8).load(UInt(64)) == 7)
+  p.free()
+
+test:
+  // Every power-of-two alignment is honored, whether it's smaller than,
+  // equal to, or larger than the size, and whether or not the size is a
+  // multiple of it.
+  var align :: USize = 1
+  while align ≤ 8192:
+    for (size in (1 :: USize)..130):
+      let p = RawPtr.alloc(size, align)
+      assert(!p.is_null)
+      assert(address(p) % align == 0)
+      (p + (size - 1)).store(1 :: UInt(8))
+      p.free()
+    align := align * 2
+
+test:
+  let p = RawPtr.alloc(3, 4096)
+  let q = RawPtr.alloc(5000, 64)
+  let r = RawPtr.alloc(1, 1)
+  assert(address(p) % 4096 == 0)
+  assert(address(q) % 64 == 0)
+  assert(!p.is_null && !q.is_null && !r.is_null)
+  p.free()
+  q.free()
+  r.free()
+
+test:
+  // The size and alignment coerce to `USize`.
+  let size :: UInt(8) = 24
+  let align :: UInt(16) = 32
+  let p = RawPtr.alloc(size, align)
+  assert(address(p) % 32 == 0)
+  p.free()
+
+test:
+  ~expect_concr_fail
+  let size :: Int(64) = 8
+  RawPtr.alloc(size, 8)
+
+test:
+  // A zero-size allocation may be null, but it's still aligned, and it can
+  // be freed.
+  let zero :: USize = 0
+  let p = RawPtr.alloc(0, 1)
+  let q = RawPtr.alloc(zero, 64)
+  assert(address(q) % 64 == 0)
+  p.free()
+  q.free()
+
+test:
+  // Freeing a null pointer does nothing.
+  RawPtr.null.free()
+
+//==============================================================================
+// Bad alignments, under `check` and `suppress`
+
+test:
+  ~when !ub.allowed
+  ~expect_panic
+  RawPtr.alloc(8, 3)
+
+test:
+  ~when !ub.allowed
+  ~expect_panic
+  RawPtr.alloc(8, 0)
+
+test:
+  ~when !ub.allowed
+  ~expect_panic
+  let align :: USize = 24
+  RawPtr.alloc(8, align)
+
+test:
+  ~when !ub.allowed
+  ~expect_panic
+  RawSlice.alloc(8, 6)
+
+//==============================================================================
+// Allocation failure, under every policy
+//
+// These fail before calling the allocator. A failure of the allocator itself
+// is tested in `alloc_hosted.rhm`, where the pointer escapes; here, LLVM
+// could elide the allocation.
+
+test:
+  ~expect_panic
+  // Rounding the size up to a multiple of the alignment overflows.
+  RawPtr.alloc(USize.max_value, 64)
+
+test:
+  ~expect_panic
+  let size :: USize = USize.max_value - 10
+  RawSlice.alloc(size, 4096)
+
+test:
+  ~expect_panic
+  SliceMut(UInt(64)).alloc((USize.max_value + 1) / 4)
+
+test:
+  ~expect_panic
+  let size :: USize = (USize.max_value + 1) / 2
+  SliceMut.new(size, 0 :: UInt(16))
+
+//==============================================================================
+// Typed pointers
+
+test:
+  let p = PtrMut(UInt(32)).alloc()
+  assert(type_of(p) == PtrMut(UInt(32)))
+  assert(!p.is_null)
+  p[] := 7
+  assert(p[] == 7)
+  p.free()
+
+test:
+  // Alignments larger than `malloc`'s
+  let p = PtrMut(Simd(Float, 16)).alloc()
+  let q = PtrMut(Simd(UInt(8), 128)).alloc()
+  assert(address(p.raw) % Simd(Float, 16).byte_align == 0)
+  assert(address(q.raw) % Simd(UInt(8), 128).byte_align == 0)
+  p.free()
+  q.free()
+
+test:
+  let p = PtrMut(Int(64)).new(5)
+  assert(type_of(p) == PtrMut(Int(64)))
+  assert(p[] == 5)
+  p.free()
+
+test:
+  // The initial value coerces to the element type.
+  let x :: Int(8) = -3
+  let p = PtrMut(Int(64)).new(x)
+  assert(p[] == -3)
+  p.free()
+
+test:
+  let p = PtrMut.new(-3 :: Int(16))
+  assert(type_of(p) == PtrMut(Int(16)))
+  assert(p[] == -3)
+  p.free()
+
+test:
+  let p = PtrMut.new(Pair{1, 2.5})
+  assert(type_of(p) == PtrMut(Pair))
+  assert(p[].a == 1)
+  assert(p[].b == 2.5)
+  p[] := Pair{3, 4.5}
+  assert(p[].a == 3)
+  p.free()
+
+test:
+  ~expect_concr_fail
+  PtrMut(Void).alloc()
+
+test:
+  ~expect_concr_fail
+  // A literal's type is a `Specl`, which is erased.
+  PtrMut.new(5)
+
+test:
+  ~expect_concr_fail
+  PtrMut(Int(32)).new(5 :: Int(64))
+
+//==============================================================================
+// Slices
+
+test:
+  let s = RawSlice.alloc(100, 64)
+  assert(type_of(s) == RawSlice)
+  assert(s.len == 100)
+  assert(address(s.ptr) % 64 == 0)
+  s.ptr.store(1 :: UInt(8))
+  (s.ptr + 99).store(1 :: UInt(8))
+  s.free()
+
+test:
+  let s = SliceMut(UInt(16)).alloc(10)
+  assert(type_of(s) == SliceMut(UInt(16)))
+  assert(s.len == 10)
+  for (i in s.indices):
+    s[i] := UInt(16).cast_exact(i * 3)
+  var sum :: UInt(16) = 0
+  for (x in s):
+    sum := sum + x
+  assert(sum == 135)
+  s.free()
+
+test:
+  let s = SliceMut(Simd(Float, 16)).alloc(3)
+  assert(address(s.ptr.raw) % Simd(Float, 16).byte_align == 0)
+  s.free()
+
+test:
+  let s = SliceMut(Int(64)).fill_new(1000, -7)
+  assert(type_of(s) == SliceMut(Int(64)))
+  assert(s.len == 1000)
+  var sum :: Int(64) = 0
+  for (x in s):
+    sum := sum + x
+  assert(sum == -7000)
+  s.free()
+
+test:
+  // The length and the initial value coerce.
+  let len :: UInt(8) = 5
+  let x :: Int(8) = -2
+  let s = SliceMut(Int(32)).fill_new(len, x)
+  assert(s.len == 5)
+  assert(s[4] == -2)
+  s.free()
+
+test:
+  let s = SliceMut.new(5, 2.5 :: Double)
+  assert(type_of(s) == SliceMut(Double))
+  assert(s.len == 5)
+  assert(s[0] == 2.5 && s[4] == 2.5)
+  s.free()
+
+test:
+  let s = SliceMut.new(3, Pair{1, 2.5})
+  assert(s[2].a == 1)
+  s.free()
+
+test:
+  let s = SliceMut(UInt(16)).alloc(0)
+  let t = SliceMut.new(0, 1 :: UInt(8))
+  assert(s.len == 0 && t.len == 0)
+  s.free()
+  t.free()
+
+test:
+  ~expect_concr_fail
+  SliceMut(Void).alloc(3)
+
+test:
+  ~expect_concr_fail
+  SliceMut.new(3, 5)

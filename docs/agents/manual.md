@@ -30,7 +30,7 @@ only if some file reaches it with `@include_section`, and it must sit under a
 | `lang/specl.scrbl` | the `specl.` definition forms, specl expressions, bindings, annotations, numeric and bitwise operations, `#%rhombus` | `kernel/specl_*.rhm`, `private/specl_ops.rhm` |
 | `lang/rhombus.scrbl` | `using_hosted_execution`, `rhombus(...)`, `$to_rhombus`, `$from_rhombus` | `kernel/rhombus_interop.rhm` |
 | `lang/ub.scrbl`, `lang/test.scrbl` | `ub.checked`, ...; `test:` and `assert` (under its own `@docmodule(~lang, pille/testsuite)`) | `kernel/ub_policy.rhm`; `testsuite.rkt` |
-| `lang/basic_types/*.scrbl` | one file per type family: `control` (`Void`, `Never`), `specl`, `boolean`, `integer`, `float`, `complex`, `tuple`, `range`, `simd`, `pointer` (also slices, `Erased`, `alignment`, `byte_*`), `init_expr` | the matching `private/*.rhm` |
+| `lang/basic_types/*.scrbl` | one file per type family: `control` (`Void`, `Never`), `specl`, `boolean`, `integer`, `float`, `complex`, `tuple`, `range`, `simd`, `pointer` (also slices, allocation, `Erased`, `alignment`, `byte_*`), `init_expr` | the matching `private/*.rhm` |
 | `hosted.scrbl` | `hosted.pille`, `hosted.Panic`, `hosted.configure_jit`, `hosted.UbPolicy` | `hosted.rhm`, `in_rhombus.rhm` |
 
 ## Entry kinds

@@ -205,6 +205,16 @@ current module if needed; for a `Never` result it emits `unreachable` and calls
   runs `default<O3>`, and compiles to an object.
 - **Symbols**: `gen_native_symbol(name)` returns `pille.<n>`; the readable name
   (`T.m(A, B)#k`) only appears in logs.
+- **C library functions.** The allocation primitives (`kernel/prim/alloc.rhm`)
+  declare `malloc`, `aligned_alloc`, and `free` by name, without attributes, in
+  the module they lower into. Only `pille.*` declarations count as
+  dependencies, so the JIT resolves these from the host process (LLJIT links
+  the process's symbols by default). `default<O3>` infers their attributes
+  (`allockind`, `allocsize`, `align`, ...) from the names, and the declarations
+  must keep the C prototypes for that (`size_t` is the data layout's intptr
+  type). LLVM may also elide an allocation whose pointer doesn't escape (a
+  `malloc` and its `free`), folding the check of its result for null as if it
+  had succeeded.
 - **`JitLinker`** (`jit_linker.rhm`) wraps ORC's LLJIT. `function_pointer(sym)`
   adds the object for `sym` and its dependencies, then looks it up. Its finalizer
   disposes the LLJIT and with it the code, so keep the linker reachable while

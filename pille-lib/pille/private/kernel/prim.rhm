@@ -12,6 +12,7 @@ decl.macro 'reexport:
      ...'
 
 reexport:
+  "prim/alloc.rhm"
   "prim/binop.rhm"
   "prim/cast.rhm"
   "prim/compare.rhm"

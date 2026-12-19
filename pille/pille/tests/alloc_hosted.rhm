@@ -1,0 +1,85 @@
+#lang rhombus/static
+
+import:
+  ffi open
+  pille/hosted
+  pille/in_rhombus open
+
+// See also `alloc.rhm`.
+
+fun read_buffer(buf :: ptr_t, len :: Nat) :~ List:
+  for List (i in 0..len):
+    mem (cast (uint32_t*) buf)[i]
+
+//==============================================================================
+// Allocations live across calls, and cross to Rhombus.
+
+check:
+  let [ptr, len] = hosted.pille(): SliceMut.new(4, 9 :: UInt(32))
+  let contents = read_buffer(ptr, len)
+  hosted.pille(s :: SliceMut(UInt(32)) = [ptr, len]):
+    s.free()
+  contents
+  ~is [9, 9, 9, 9]
+
+check:
+  let ptr = hosted.pille(): PtrMut.new(5 :: UInt(32))
+  let contents = read_buffer(ptr, 1)
+  hosted.pille(p :: PtrMut(UInt(32)) = ptr):
+    p.free()
+  contents
+  ~is [5]
+
+//==============================================================================
+// Allocation failure panics under every policy. Each check returns the
+// allocation to Rhombus, so that LLVM can't elide it; it could elide one
+// that's unused, and with it the failure.
+
+for (policy in [#'check, #'suppress, #'allow]):
+  hosted.configure_jit(~ub_policy: policy)
+
+  check:
+    hosted.pille(): RawPtr.alloc(USize.max_value, 1)
+    ~throws "memory allocation failed"
+
+  check:
+    // Rounding the size up to a multiple of the alignment overflows.
+    hosted.pille(): RawPtr.alloc(USize.max_value, 4096)
+    ~throws "memory allocation failed"
+
+  check:
+    hosted.pille(): RawPtr.alloc((USize.max_value + 1) / 2, 4096)
+    ~throws "memory allocation failed"
+
+  check:
+    hosted.pille(): SliceMut(UInt(8)).alloc(USize.max_value)
+    ~throws "memory allocation failed"
+
+  check:
+    hosted.pille(): SliceMut(UInt(32)).alloc(USize.max_value)
+    ~throws "allocation size overflow"
+
+  check:
+    hosted.pille(len :: USize = 2**62): SliceMut.new(len, 0 :: UInt(64))
+    ~throws "allocation size overflow"
+
+//==============================================================================
+// Alignments that aren't powers of two panic under `check` and `suppress`.
+
+for (policy in [#'check, #'suppress]):
+  hosted.configure_jit(~ub_policy: policy)
+
+  check:
+    hosted.pille(): RawPtr.alloc(8, 3)
+    ~throws "allocation alignment is not a power of two"
+
+  check:
+    hosted.pille(align :: USize = 0): RawPtr.alloc(8, align)
+    ~throws "allocation alignment is not a power of two"
+
+  check:
+    hosted.pille(align :: USize = 48): RawSlice.alloc(64, align)
+    ~throws "allocation alignment is not a power of two"
+
+//==============================================================================
+hosted.configure_jit()

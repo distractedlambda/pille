@@ -187,6 +187,37 @@ method (ptr :: RawPtr).$ge(other :: RawPtr) :: Boolean:
   prim.icmp_uge(ptr, other)
 
 //==============================================================================
+// `malloc` aligns its result for any object that fits in it, up to an
+// alignment that's at least twice the size of a pointer with the C libraries
+// Pille runs on (glibc's, musl's, and macOS's). Other allocations take
+// `aligned_alloc`, which on some platforms (macOS) rejects alignments smaller
+// than a pointer, and sizes that aren't a multiple of the alignment.
+specl.def malloc_align:
+  2 * RawPtr.byte_size
+
+method (specl RawPtr).alloc(size :: CoercesTo(USize), align :: CoercesTo(USize)) :: RawPtr:
+  let size :: USize = size
+  let align :: USize = align
+
+  unless ub.allowed || (align != 0 && (align ∧ (align -% 1)) == 0)
+  | panic("allocation alignment is not a power of two")
+
+  let ptr = if align ≤ malloc_align && align ≤ size
+  | prim.malloc(size)
+  | let align :: USize = (if align < RawPtr.byte_size | RawPtr.byte_size | align)
+    let padded_size = size +% (align -! 1)
+    when padded_size < size | panic("memory allocation failed")
+    prim.aligned_alloc(align, padded_size ∧ ¬(align -! 1))
+
+  // A zero-size allocation may be null.
+  when ptr.is_null && size != 0 | panic("memory allocation failed")
+  ptr
+
+//==============================================================================
+method (ptr :: RawPtr).free() :: Void:
+  prim.free(ptr)
+
+//==============================================================================
 unique_member ptr_raw
 
 // FIXME: hide $new?
@@ -196,6 +227,8 @@ export struct Ptr(α :: type):
 // FIXME: hide $new?
 export struct PtrMut(α :: type):
   $ptr_raw :: RawPtr
+
+export namespace PtrMut
 
 //==============================================================================
 export specl_bind.macro 'PtrTo($(α :: specl_bind_meta.Parsed))':
@@ -343,3 +376,21 @@ method (ptr :: PtrMut(α)).$index_write(value :: α) :: Void:
 
 method (ptr :: PtrMut(α)).$index_write(idx :: Integral, value :: α) :: Void:
   (ptr + idx)[] := value
+
+//==============================================================================
+method (specl PtrMut(!Erased as α)).alloc() :: PtrMut(α):
+  .{RawPtr.alloc(α.byte_size, α.byte_align)}
+
+method (ptr :: PtrMut(_)).free() :: Void:
+  ptr.raw.free()
+
+//==============================================================================
+method (specl PtrMut(!Erased as α)).new(init :: CoercesTo(α)) :: PtrMut(α):
+  let ptr = PtrMut(α).alloc()
+  // The new pointer isn't null and is aligned, so this skips the checks that
+  // `RawPtr.store` makes under `check`.
+  prim.store(α.byte_align, ptr.raw, init :: α)
+  ptr
+
+fun PtrMut.new(init :: !Erased as α) :: PtrMut(α):
+  PtrMut(α).new(init)

@@ -145,6 +145,15 @@
   different allocations are not generally well-specified.
 }
 
+@doc(
+  method (specl RawPtr)
+    .alloc(size :: CoercesTo(USize), align :: CoercesTo(USize)) :: RawPtr
+){}
+
+@doc(
+  method (ptr :: RawPtr).free() :: Void
+){}
+
 @//=============================================================================
 @section{Typed Pointers}
 
@@ -311,6 +320,21 @@
   @pille_specl_expr(RawPtr).
 }
 
+@doc(
+  method (specl PtrMut(!Erased as α)).alloc() :: PtrMut(α)
+){}
+
+@doc(
+  method (ptr :: PtrMut(_)).free() :: Void
+){}
+
+@doc(
+  method (specl PtrMut(!Erased as α)).new(init :: CoercesTo(α))
+    :: PtrMut(α)
+
+  fun PtrMut.new(init :: !Erased as α) :: PtrMut(α)
+){}
+
 @//=============================================================================
 @section{Slices}
 
@@ -420,6 +444,30 @@ representing a contiguous span of memory.
   Overloads for constructing sub-slices with
   @pille_expr(#%index) notation.
 }
+
+@doc(
+  method (specl RawSlice)
+    .alloc(size :: CoercesTo(USize), align :: CoercesTo(USize))
+    :: RawSlice
+
+  method (specl SliceMut(!Erased as α))
+    .alloc(size :: CoercesTo(USize)) :: SliceMut(α)
+){}
+
+@doc(
+  method (s :: RawSlice).free() :: Void
+
+  method (s :: SliceMut(_)).free() :: Void
+){}
+
+@doc(
+  method (specl SliceMut(!Erased as α))
+    .fill_new(size :: CoercesTo(USize), init :: CoercesTo(α))
+    :: SliceMut(α)
+
+  fun SliceMut.new(size :: CoercesTo(USize), init :: !Erased as α)
+    :: SliceMut(α)
+){}
 
 @//=============================================================================
 @section{Inspecting Memory Layout}

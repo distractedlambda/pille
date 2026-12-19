@@ -116,8 +116,20 @@ raises "Rhombus interop unsupported".
 - Plain files use `PILLE_UB_POLICY` unless they pick a policy themselves.
   To cover several policies in one file, call
   `hosted.configure_jit(~ub_policy: #'suppress)` (etc.) before each section,
-  as `pointer.rhm` does. `hosted.configure_jit()` with no argument goes back to
-  the policy from the environment.
+  as `pointer.rhm` does, or put the `check`s in a `for` loop over the
+  policies, as `alloc_hosted.rhm` does. `hosted.configure_jit()` with no
+  argument goes back to the policy from the environment.
+
+## Testing allocation
+
+LLVM may elide an allocation whose pointer doesn't escape, and fold the
+allocation's null check as if it had succeeded: a testsuite test that
+allocates an impossible size and frees it doesn't panic. So test the allocator
+failing (and the panic that follows) where the pointer escapes, as
+`alloc_hosted.rhm` does by returning it to Rhombus. In a testsuite, test only
+failures that happen before the allocator is called (an overflowing size, a
+bad alignment), as `alloc.rhm` does. A testsuite checks alignment with
+`USize.cast_wrap(ptr -% RawPtr.null) % align == 0`.
 
 ## What to cover in a new feature's tests
 

@@ -1,0 +1,99 @@
+#lang rhombus/static/and_meta
+
+import:
+  "../../runtime/compiler.rhm" open
+  "../../util/assert.rhm" open
+  "../core_types.rhm" open
+  "../expr.rhm" open
+  pille/concretize open
+  pille/llvm
+  pille/lowering
+
+// The C library's allocator. Pille can't declare C functions yet, so these
+// primitives declare the ones they call themselves, in the module being
+// lowered into. The JIT resolves them from the host process. LLVM recognizes
+// them by name, and infers their attributes (`allockind`, `allocsize`,
+// `noalias`, ...) from that, so the declarations carry none.
+
+//==============================================================================
+fun c_function(
+  name :: String,
+  result_type :: llvm.Type,
+  param_types :: List.of(llvm.Type),
+) :: llvm.Function:
+  let llvm_module = lowering.builder().module!!
+  llvm_module.functions.find(name)
+    || llvm_module.functions.add(name, llvm.FunctionType(result_type, param_types))
+
+//==============================================================================
+// `size_t` is `USize`.
+fun assert_usize(type :~ Type):
+  let ptr_size = Compiler.require_current().sizer.memory_layout_of(RawPtrType().repr).size
+  assert(type === UIntType(ptr_size * 8))
+
+//==============================================================================
+export pille_expr.macro 'malloc($(size :: pille_expr_meta.Parsed))':
+  pille_expr_meta.pack_concretize(
+    'concretize_malloc($(pille_expr_meta.unpack_concretize(size)))')
+
+fun concretize_malloc(size :~ Expr):
+  let (size_type, size_low) = size.unpack_rvalue()
+  assert_usize(size_type)
+  Expr.Rvalue(
+    ~type:
+      RawPtrType(),
+    ~lower:
+      fun(env):
+        let size_val = size_low(env)
+        let builder = lowering.builder()
+        builder.create_direct_call(
+          c_function("malloc", builder.ptr_type(), [builder.intptr_type()]),
+          [size_val]))
+
+//==============================================================================
+export pille_expr.macro 'aligned_alloc($(align :: pille_expr_meta.Parsed),
+                                       $(size :: pille_expr_meta.Parsed))':
+  pille_expr_meta.pack_concretize(
+    'concretize_aligned_alloc(
+       $(pille_expr_meta.unpack_concretize(align)),
+       $(pille_expr_meta.unpack_concretize(size)))')
+
+fun concretize_aligned_alloc(align :~ Expr, size :~ Expr):
+  let (align_type, align_low) = align.unpack_rvalue()
+  let (size_type, size_low) = size.unpack_rvalue()
+  assert_usize(align_type)
+  assert_usize(size_type)
+  Expr.Rvalue(
+    ~type:
+      RawPtrType(),
+    ~lower:
+      fun(env):
+        let align_val = align_low(env)
+        let size_val = size_low(env)
+        let builder = lowering.builder()
+        builder.create_direct_call(
+          c_function(
+            "aligned_alloc",
+            builder.ptr_type(),
+            [builder.intptr_type(), builder.intptr_type()]),
+          [align_val, size_val]))
+
+//==============================================================================
+export pille_expr.macro 'free($(ptr :: pille_expr_meta.Parsed))':
+  pille_expr_meta.pack_concretize(
+    'concretize_free($(pille_expr_meta.unpack_concretize(ptr)))')
+
+fun concretize_free(ptr :~ Expr):
+  let (ptr_type, ptr_low) = ptr.unpack_rvalue()
+  assert(ptr_type === RawPtrType())
+  Expr.Rvalue(
+    ~type:
+      VoidType(),
+    ~lower:
+      fun(env):
+        let ptr_val = ptr_low(env)
+        let builder = lowering.builder()
+        builder.create_direct_call(
+          c_function("free", builder.void_type, [builder.ptr_type()]),
+          [ptr_val])
+        #false)

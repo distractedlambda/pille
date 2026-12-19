@@ -250,9 +250,9 @@ check:
   ~is [
     {"rhombus/namespace"},
     {
-      "BinaryInteger", "Double", "Float", "Simd", "complex", "expr",
-      "local_defn", "meta", "specl", "specl_annot", "specl_bind", "specl_expr",
-      "syntax_parameter", "ub",
+      "BinaryInteger", "Double", "Float", "PtrMut", "Simd", "SliceMut",
+      "complex", "expr", "local_defn", "meta", "specl", "specl_annot",
+      "specl_bind", "specl_expr", "syntax_parameter", "ub",
     },
     {},
   ]
