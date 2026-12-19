@@ -121,6 +121,14 @@
 ){}
 
 @doc(
+  method (ptr :: RawPtr).$sub(other :: RawPtr) :: ISize
+
+  method (ptr :: RawPtr).$sub_unchecked(other :: RawPtr) :: ISize
+
+  method (ptr :: RawPtr).$sub_wrap(other :: RawPtr) :: ISize
+){}
+
+@doc(
   method (ptr :: RawPtr).$eq(other :: RawPtr) :: Boolean
   method (ptr :: RawPtr).$ne(other :: RawPtr) :: Boolean
   method (ptr :: RawPtr).$lt(other :: RawPtr) :: Boolean
@@ -243,6 +251,14 @@
   method (ptr :: φ && PtrTo(α)).$add_wrap(offset :: Integral) :: φ
 
   method (ptr :: φ && PtrTo(α)).$sub_wrap(amount :: Integral) :: φ
+){}
+
+@doc(
+  method (ptr :: φ && PtrTo(α)).$sub(other :: φ) :: ISize
+
+  method (ptr :: φ && PtrTo(α)).$sub_unchecked(other :: φ) :: ISize
+
+  method (ptr :: φ && PtrTo(α)).$sub_wrap(other :: φ) :: ISize
 ){}
 
 @doc(

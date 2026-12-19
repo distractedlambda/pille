@@ -601,6 +601,60 @@ check:
   ~throws "nonzero offset from null pointer"
 
 //==============================================================================
+// Pointer differences
+
+check:
+  let buf = make_buffer(4)
+  hosted.pille(p :: Ptr(UInt(32)) = buf, m :: PtrMut(UInt(32)) = buf, r :: RawPtr = buf):
+    [(p + 3) - p, p - (p + 3), (m + 2) - p, p - (m + 2),
+     (r + 12) - r, r - (r + 12),
+     (p + 3) -% p, (p + 3) -! p, (r + 5) -% r, (r + 5) -! r]
+  ~is [3, -3, 2, -2, 12, -12, 3, 3, 5, 5]
+
+check:
+  hosted.pille:
+    specl.assert(type_of(RawPtr.null - RawPtr.null) == ISize)
+    specl.assert(type_of(Ptr(UInt(32)).null - PtrMut(UInt(32)).null) == ISize)
+    #void
+  ~is #void
+
+check:
+  // A difference must fit in an `ISize`. (Like the overflow tests above, this
+  // relies on the buffer's address being below 2^63.)
+  let buf = make_buffer(1)
+  hosted.pille(r :: RawPtr = buf):
+    let min :: ISize = ISize.min_value
+    (r +% min) - r
+  ~throws "pointer difference overflow"
+
+check:
+  let buf = make_buffer(1)
+  hosted.pille(r :: RawPtr = buf):
+    let min :: ISize = ISize.min_value
+    let hi = r +% min
+    [r - hi, hi -% r]
+  ~is [-9223372036854775808, -9223372036854775808]
+
+check:
+  // A typed difference must be a whole number of elements.
+  let buf = make_buffer(2)
+  hosted.pille(r :: RawPtr = buf):
+    specl.assert(Tuple(UInt(8), UInt(8), UInt(8)).byte_stride == 3)
+    let p = Ptr(Tuple(UInt(8), UInt(8), UInt(8))).from_raw(r)
+    let q = Ptr(Tuple(UInt(8), UInt(8), UInt(8))).from_raw(r + 1)
+    q - p
+  ~throws "pointer difference is not a multiple of the element stride"
+
+check:
+  // A wrapping typed difference truncates instead.
+  let buf = make_buffer(2)
+  hosted.pille(r :: RawPtr = buf):
+    let p = Ptr(Tuple(UInt(8), UInt(8), UInt(8))).from_raw(r)
+    let q = Ptr(Tuple(UInt(8), UInt(8), UInt(8))).from_raw(r + 4)
+    [q -% p, p -% q]
+  ~is [1, -1]
+
+//==============================================================================
 // Returning typed pointers and slices to Rhombus
 
 check:

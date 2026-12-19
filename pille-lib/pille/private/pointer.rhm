@@ -145,6 +145,29 @@ method (ptr :: RawPtr).$sub_wrap(specl amount :: int) :: RawPtr:
   ptr +% (-amount)
 
 //==============================================================================
+method (ptr :: RawPtr).$sub(other :: RawPtr) :: ISize:
+  cond
+  | ub.allowed:
+      ptr -! other
+  | ub.suppressed:
+      ptr -% other
+  | ub.checked:
+      let diff = ptr -% other
+      // The true difference fits in an `ISize` iff the wrapped one has the
+      // sign that the order of the addresses implies.
+      if (ptr ≥ other) != (diff ≥ 0)
+      | panic("pointer difference overflow")
+      | diff
+
+// There's no LLVM flag for an unsigned subtraction whose result is signed,
+// so this is the same as `-%`.
+method (ptr :: RawPtr).$sub_unchecked(other :: RawPtr) :: ISize:
+  ptr -% other
+
+method (ptr :: RawPtr).$sub_wrap(other :: RawPtr) :: ISize:
+  ISize.cast_wrap(prim.ptrtoaddr(ptr, ~to: USize) -% prim.ptrtoaddr(other, ~to: USize))
+
+//==============================================================================
 method (ptr :: RawPtr).$eq(other :: RawPtr) :: Boolean:
   prim.icmp_eq(ptr, other)
 
@@ -262,6 +285,25 @@ method (ptr :: φ && PtrTo(_)).$sub_wrap(amount :: BinaryInteger) :: φ:
 
 method (ptr :: φ && PtrTo(_)).$sub_wrap(specl amount :: int) :: φ:
   ptr +% (-amount)
+
+//==============================================================================
+method (ptr :: φ && PtrTo(α)).$sub(other :: φ) :: ISize:
+  cond
+  | ub.allowed:
+      ptr -! other
+  | ub.suppressed:
+      ptr -% other
+  | ub.checked:
+      let bytes = ptr.raw - other.raw
+      unless bytes %← α.byte_stride == 0
+      | panic("pointer difference is not a multiple of the element stride")
+      bytes /← α.byte_stride
+
+method (ptr :: φ && PtrTo(α)).$sub_unchecked(other :: φ) :: ISize:
+  prim.sdiv_exact(ptr.raw -! other.raw, α.byte_stride :: ISize)
+
+method (ptr :: φ && PtrTo(α)).$sub_wrap(other :: φ) :: ISize:
+  (ptr.raw -% other.raw) /← α.byte_stride
 
 //==============================================================================
 method (ptr :: φ && PtrTo(α)).$eq(other :: φ) :: Boolean:
