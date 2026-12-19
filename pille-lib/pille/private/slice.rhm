@@ -87,7 +87,7 @@ method (s :: AnySlice as σ).$index_read(rng :: Range(Integral)) :: σ:
   let start = USize.cast_exact(rng.start)
   let end = USize.cast_exact(rng.end)
 
-  when ub.checked && (start < 0 ∨ end > s.len)
+  unless ub.allowed || (start ≤ end ∧ end ≤ s.len)
   | panic("slice subrange out of bounds")
 
   .{s.ptr + start, end - start}
@@ -95,7 +95,7 @@ method (s :: AnySlice as σ).$index_read(rng :: Range(Integral)) :: σ:
 method (s :: AnySlice as σ).$index_read(rng :: RangeFrom(Integral)) :: σ:
   let start = USize.cast_exact(rng.start)
 
-  when ub.checked && (start < 0 ∨ start > s.len)
+  unless ub.allowed || start ≤ s.len
   | panic("slice subrange out of bounds")
 
   .{s.ptr + start, s.len - start}
@@ -103,7 +103,7 @@ method (s :: AnySlice as σ).$index_read(rng :: RangeFrom(Integral)) :: σ:
 method (s :: AnySlice as σ).$index_read(rng :: RangeTo(Integral)) :: σ:
   let end = USize.cast_exact(rng.end)
 
-  when ub.checked && (end < 0 ∨ end > s.len)
+  unless ub.allowed || end ≤ s.len
   | panic("slice subrange out of bounds")
 
   .{s.ptr, end}

@@ -354,6 +354,23 @@ check:
   ~throws "slice subrange out of bounds"
 
 check:
+  // Under `check`, the range itself rejects this.
+  let buf = make_buffer(5)
+  hosted.pille(s :: Slice(UInt(32)) = [buf, 5]):
+    let lo :: USize = 3
+    let hi :: USize = 1
+    s[lo..hi]
+    #void
+  ~throws "inverted range"
+
+check:
+  let buf = make_buffer(5)
+  hosted.pille(s :: Slice(UInt(32)) = [buf, 5]):
+    let five :: USize = 5
+    [s[five..five].len, s[five..].len, s[..five].len, s[2..2].len]
+  ~is [0, 0, 5, 0]
+
+check:
   let buf = make_buffer(5)
   hosted.pille(s :: SliceMut(UInt(32)) = [buf, 5]):
     let ro :: Slice(UInt(32)) = s
@@ -691,3 +708,68 @@ check:
   hosted.pille(p :: RawPtr = buf):
     NotASlice{p, 5}
   ~throws "Rhombus interop unsupported"
+
+//==============================================================================
+// The `suppress` policy
+
+hosted.configure_jit(~ub_policy: #'suppress)
+
+check:
+  // Slice bounds are still checked.
+  let buf = make_buffer(5)
+  hosted.pille(s :: Slice(UInt(32)) = [buf, 5]):
+    let i :: USize = 5
+    s[i]
+  ~throws "slice index out of bounds"
+
+check:
+  let buf = make_buffer(5)
+  hosted.pille(s :: Slice(UInt(32)) = [buf, 5]):
+    let hi :: USize = 6
+    s[1..hi]
+    #void
+  ~throws "slice subrange out of bounds"
+
+check:
+  let buf = make_buffer(5)
+  hosted.pille(s :: Slice(UInt(32)) = [buf, 5]):
+    let lo :: USize = 3
+    let hi :: USize = 1
+    s[lo..hi]
+    #void
+  ~throws "slice subrange out of bounds"
+
+check:
+  let buf = make_buffer(5)
+  hosted.pille(s :: Slice(UInt(32)) = [buf, 5]):
+    let lo :: USize = 6
+    s[lo..]
+    #void
+  ~throws "slice subrange out of bounds"
+
+check:
+  let buf = make_buffer(5)
+  hosted.pille(s :: Slice(UInt(32)) = [buf, 5]):
+    let hi :: USize = 6
+    s[..hi]
+    #void
+  ~throws "slice subrange out of bounds"
+
+check:
+  // A negative bound wraps to a huge one.
+  let buf = make_buffer(5)
+  hosted.pille(s :: Slice(UInt(32)) = [buf, 5]):
+    let lo :: Int(8) = -1
+    s[lo..3]
+    #void
+  ~throws "slice subrange out of bounds"
+
+check:
+  let buf = make_buffer(5)
+  hosted.pille(s :: Slice(UInt(32)) = [buf, 5]):
+    let mid = s[1..4]
+    [mid.len, mid[0], mid[2], s[3..].len, s[..2].len]
+  ~is [3, 10, 30, 2, 2]
+
+//==============================================================================
+hosted.configure_jit()
