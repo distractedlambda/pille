@@ -308,11 +308,6 @@
 ){}
 
 @doc(
-  specl_expr.macro '! $specl_expr'
-  operator_order: ~order: logical_negation
-){}
-
-@doc(
   specl_expr.macro 'any($specl_expr, ...)'
   specl_expr.macro 'all($specl_expr, ...)'
 ){}
@@ -436,6 +431,11 @@
 @doc(
   specl_annot.macro '$lhs_specl_annot || $rhs_specl_annot'
   operator_order: ~order: logical_disjunction
+){}
+
+@doc(
+  specl_annot.macro '! $specl_annot'
+  operator_order: ~order: logical_negation
 ){}
 
 @doc(
