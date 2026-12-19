@@ -35,10 +35,10 @@
 ){}
 
 @doc(
-  method (ptr :: RawPtr).load(specl (α :: type) && !Erased) :: α
+  method (ptr :: RawPtr).load(specl α :: !Erased) :: α
 
   method (ptr :: RawPtr).load(
-    specl (α :: type) && !Erased,
+    specl α :: !Erased,
     specl align :: alignment,
   ) :: α
 ){
@@ -53,10 +53,10 @@
 }
 
 @doc(
-  method (ptr :: RawPtr).store(value :: α && !Erased) :: Void
+  method (ptr :: RawPtr).store(value :: !Erased as α) :: Void
 
   method (ptr :: RawPtr).store(
-    value :: α && !Erased,
+    value :: !Erased as α,
     specl align :: alignment,
   ) :: Void
 ){

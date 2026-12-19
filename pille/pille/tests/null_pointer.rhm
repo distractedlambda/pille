@@ -9,10 +9,6 @@ test:
   assert(Ptr(Int(32)).null.raw == RawPtr.null)
   assert(Ptr(Int(32)).null == PtrMut(Int(32)).null)
 
-test:
-  ~expect_concr_fail
-  Ptr(Void).null
-
 //==============================================================================
 // Offsets
 

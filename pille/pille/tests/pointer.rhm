@@ -410,8 +410,6 @@ check:
     specl.assert(UInt(8) matches !Erased)
     specl.assert(Tuple(UInt(8), Void) matches !Erased)
     specl.assert(Ptr(Void) matches !Erased)
-    specl.assert(!(Ptr(Void) matches PtrTo(_)))
-    specl.assert(!(PtrMut(Specl(5)) matches PtrTo(_)))
     #void
   ~is #void
 
@@ -433,14 +431,7 @@ check:
   let buf = make_buffer(1)
   hosted.pille(p :: RawPtr = buf):
     p.load(Void)
-  ~throws "negated sub-binding matches"
-
-check:
-  let buf = make_buffer(1)
-  hosted.pille(p :: RawPtr = buf):
-    Ptr(Void).from_raw(p)
-    #void
-  ~throws "negated sub-binding matches"
+  ~throws "no applicable overload"
 
 check:
   // Pointers to erased types can be formed, but not used.
@@ -449,12 +440,6 @@ check:
     let q = PtrMut(Specl(5)){p}
     q[] := 5
   ~throws "negated sub-binding matches"
-
-check:
-  let buf = make_buffer(1)
-  hosted.pille(p :: Ptr(Void) = buf):
-    #void
-  ~throws "Rhombus interop unsupported"
 
 //==============================================================================
 // `inout` arguments use call-by-value-result

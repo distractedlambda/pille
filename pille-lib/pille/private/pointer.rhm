@@ -32,11 +32,11 @@ property (ptr :: RawPtr).is_null :: Boolean:
   ptr == RawPtr.null
 
 //==============================================================================
-method (ptr :: RawPtr).load(specl (α :: type) && !Erased) :: α:
+method (ptr :: RawPtr).load(specl α :: !Erased) :: α:
   ptr.load(α, α.byte_align)
 
 //==============================================================================
-method (ptr :: RawPtr).load(specl (α :: type) && !Erased, specl align :: alignment) :: α:
+method (ptr :: RawPtr).load(specl α :: !Erased, specl align :: alignment) :: α:
   // FIXME: other related stuff
   cond
   | ub.allowed:
@@ -48,11 +48,11 @@ method (ptr :: RawPtr).load(specl (α :: type) && !Erased, specl align :: alignm
       prim.load(α, align, ptr)
 
 //==============================================================================
-method (ptr :: RawPtr).store(value :: α && !Erased) :: Void:
+method (ptr :: RawPtr).store(value :: !Erased as α) :: Void:
   ptr.store(value, α.byte_align)
 
 //==============================================================================
-method (ptr :: RawPtr).store(value :: α && !Erased, specl align :: alignment) :: Void:
+method (ptr :: RawPtr).store(value :: !Erased as α, specl align :: alignment) :: Void:
   cond
   | ub.allowed:
       prim.store(align, ptr, value)
@@ -199,10 +199,10 @@ export struct PtrMut(α :: type):
 
 //==============================================================================
 export specl_bind.macro 'PtrTo($(α :: specl_bind_meta.Parsed))':
-  '(Ptr(τ) || PtrMut(τ)) where ($α && !Erased) = τ'
+  '(Ptr(τ) || PtrMut(τ)) where $α = τ'
 
 //==============================================================================
-coercion (p :: PtrMut(α && !Erased)) :: Ptr(α):
+coercion (p :: PtrMut(α)) :: Ptr(α):
   .{p.$ptr_raw}
 
 coercion (p :: PtrTo(_)) :: RawPtr:
@@ -336,8 +336,8 @@ method (ptr :: PtrTo(α)).$index_read(idx :: Integral) :: α:
   (ptr + idx)[]
 
 //==============================================================================
-method (ptr :: PtrMut(α && !Erased)).$index_write(value :: α) :: Void:
+method (ptr :: PtrMut(α)).$index_write(value :: α) :: Void:
   ptr.raw.store(value)
 
-method (ptr :: PtrMut(α && !Erased)).$index_write(idx :: Integral, value :: α) :: Void:
+method (ptr :: PtrMut(α)).$index_write(idx :: Integral, value :: α) :: Void:
   (ptr + idx)[] := value
