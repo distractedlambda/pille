@@ -14,7 +14,7 @@ Almost everything is written in Rhombus (`.rhm`, mostly `#lang rhombus/static` o
 
 ## Setup
 
-Pille often depends on unreleased Racket and Rhombus changes, so use a Racket built from Git or a recent snapshot. In the ccpod container, that means the `/cracket` build described in the container instructions.
+Pille often depends on unreleased Racket and Rhombus changes, so use a Racket built from Git or a recent snapshot.
 
 The four directories at the top level are Racket packages. Install them together:
 
