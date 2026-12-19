@@ -98,7 +98,7 @@
   method (ptr :: RawPtr).$sub(amount :: BinaryInteger) :: RawPtr
 ){
   Equivalent to:
-  @rhombusblock(#,(pille_expr(ptr + (-(amount.cast_exact() :: ISize)))))
+  @rhombusblock(#,(pille_expr(ptr + (-ISize.cast_exact(amount)))))
 }
 
 @doc(
@@ -202,7 +202,7 @@
 ){}
 
 @doc(
-  method (specl PtrTo(α)).from_raw(raw :: RawPtr)
+  method (specl φ && PtrTo(α)).from_raw(raw :: RawPtr) :: φ
 ){
   Creates a new @pille_specl_expr(Ptr) or
   @pille_specl_expr(PtrMut) from a
@@ -229,6 +229,12 @@
   for @rhombus(new_raw) to not be aligned to at least
   @pille_specl_expr(α.byte_align).
 }
+
+@doc(
+  method (ptr :: PtrTo(_)).$to_rhombus() :: RawPtr
+
+  method (specl φ && PtrTo(_)).$from_rhombus(raw :: RawPtr) :: φ
+){}
 
 @doc(
   method (ptr :: φ && PtrTo(α)).$add(offset :: Integral) :: φ
