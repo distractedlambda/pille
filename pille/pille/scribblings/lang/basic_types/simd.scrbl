@@ -172,7 +172,7 @@
     offsets :: Simd(BinaryInteger, n),
   ) :: φ
 
-  method (ptrs :: Simd(PtrTo(α), n) as φ).$add_wrap(
+  method (ptrs :: Simd(PtrTo(!Erased as α), n) as φ).$add_wrap(
     offsets :: Simd(BinaryInteger, n),
   ) :: φ
 ){}

@@ -481,6 +481,50 @@ check:
     q[] := 5
   ~throws "negated sub-binding matches"
 
+check:
+  // An erased type's stride is 0, so offsets and differences reject
+  // pointers to erased types too.
+  hosted.pille: Ptr(Void).null + 1
+  ~throws "negated sub-binding matches"
+
+check:
+  hosted.pille: Ptr(Void).null +! 1
+  ~throws "negated sub-binding matches"
+
+check:
+  hosted.pille: Ptr(Void).null +% 1
+  ~throws "negated sub-binding matches"
+
+check:
+  hosted.pille: PtrMut(Never).null - 1
+  ~throws "negated sub-binding matches"
+
+check:
+  hosted.pille: PtrMut(Never).null -! 1
+  ~throws "negated sub-binding matches"
+
+check:
+  hosted.pille: PtrMut(Never).null -% 1
+  ~throws "negated sub-binding matches"
+
+check:
+  hosted.pille: Ptr(Void).null - Ptr(Void).null
+  ~throws "negated sub-binding matches"
+
+check:
+  hosted.pille: Ptr(Void).null -! Ptr(Void).null
+  ~throws "negated sub-binding matches"
+
+check:
+  hosted.pille: Ptr(Void).null -% Ptr(Void).null
+  ~throws "negated sub-binding matches"
+
+check:
+  hosted.pille:
+    let v :: Simd(Ptr(Void), 4) = Ptr(Void).null
+    v +% Simd(UInt(8), 4).iota
+  ~throws "negated sub-binding matches"
+
 //==============================================================================
 // `inout` arguments use call-by-value-result
 

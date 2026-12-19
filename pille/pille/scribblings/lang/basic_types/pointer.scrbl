@@ -238,9 +238,9 @@
 ){}
 
 @doc(
-  method (ptr :: φ && PtrTo(α)).$add(offset :: Integral) :: φ
+  method (ptr :: PtrTo(!Erased as α) as φ).$add(offset :: Integral) :: φ
 
-  method (ptr :: φ && PtrTo(α)).$sub(amount :: Integral) :: φ
+  method (ptr :: PtrTo(!Erased) as φ).$sub(amount :: Integral) :: φ
 ){
   Like the @pille_expr($add) and @pille_expr($sub) methods
   on @pille_specl_expr(RawPtr), except that the
@@ -249,23 +249,25 @@
 }
 
 @doc(
-  method (ptr :: φ && PtrTo(α)).$add_unchecked(offset :: Integral) :: φ
+  method (ptr :: PtrTo(!Erased as α) as φ).$add_unchecked(
+    offset :: Integral,
+  ) :: φ
 
-  method (ptr :: φ && PtrTo(α)).$sub_unchecked(amount :: Integral) :: φ
+  method (ptr :: PtrTo(!Erased) as φ).$sub_unchecked(amount :: Integral) :: φ
 ){}
 
 @doc(
-  method (ptr :: φ && PtrTo(α)).$add_wrap(offset :: Integral) :: φ
+  method (ptr :: PtrTo(!Erased as α) as φ).$add_wrap(offset :: Integral) :: φ
 
-  method (ptr :: φ && PtrTo(α)).$sub_wrap(amount :: Integral) :: φ
+  method (ptr :: PtrTo(!Erased) as φ).$sub_wrap(amount :: Integral) :: φ
 ){}
 
 @doc(
-  method (ptr :: φ && PtrTo(α)).$sub(other :: φ) :: ISize
+  method (ptr :: PtrTo(!Erased as α) as φ).$sub(other :: φ) :: ISize
 
-  method (ptr :: φ && PtrTo(α)).$sub_unchecked(other :: φ) :: ISize
+  method (ptr :: PtrTo(!Erased as α) as φ).$sub_unchecked(other :: φ) :: ISize
 
-  method (ptr :: φ && PtrTo(α)).$sub_wrap(other :: φ) :: ISize
+  method (ptr :: PtrTo(!Erased as α) as φ).$sub_wrap(other :: φ) :: ISize
 ){}
 
 @doc(

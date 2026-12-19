@@ -149,20 +149,20 @@ method (lhs :: α).$ge(rhs :: α, using program_mask) :: Varying(Boolean):
 
 //==============================================================================
 method (lhs :: φ).$add(using program_mask, rhs :: Varying(BinaryInteger)) :: φ:
-  ~where Varying(PtrTo(_)) = φ
+  ~where Varying(PtrTo(!Erased)) = φ
   φ{simd_program_mask.sparse_add(lhs.$program_values, rhs.$program_values)}
 
 method (lhs :: φ).$add(using program_mask, rhs :: ρ && BinaryInteger) :: φ:
-  ~where Varying(PtrTo(_)) = φ
+  ~where Varying(PtrTo(!Erased)) = φ
   φ{simd_program_mask.sparse_add(
       lhs.$program_values,
       (rhs :: Varying(ρ)).$program_values)}
 
 method (lhs :: φ).$add(using program_mask, specl rhs :: int) :: φ:
-  ~where Varying(PtrTo(_)) = φ
+  ~where Varying(PtrTo(!Erased)) = φ
   φ{simd_program_mask.sparse_add(lhs.$program_values, rhs)}
 
-method (lhs :: φ && PtrTo(_)).$add(using program_mask, rhs :: Varying(BinaryInteger)) :: Varying(φ):
+method (lhs :: PtrTo(!Erased) as φ).$add(using program_mask, rhs :: Varying(BinaryInteger)) :: Varying(φ):
   Varying(φ){
     simd_program_mask.sparse_add(
       (lhs :: Varying(φ)).$program_values,
@@ -170,20 +170,20 @@ method (lhs :: φ && PtrTo(_)).$add(using program_mask, rhs :: Varying(BinaryInt
 
 //==============================================================================
 method (lhs :: φ).$sub(using program_mask, rhs :: Varying(BinaryInteger)) :: φ:
-  ~where Varying(PtrTo(_)) = φ
+  ~where Varying(PtrTo(!Erased)) = φ
   φ{simd_program_mask.sparse_sub(lhs.$program_values, rhs.$program_values)}
 
 method (lhs :: φ).$sub(using program_mask, rhs :: ρ && BinaryInteger) :: φ:
-  ~where Varying(PtrTo(_)) = φ
+  ~where Varying(PtrTo(!Erased)) = φ
   φ{simd_program_mask.sparse_sub(
       lhs.$program_values,
       (rhs :: Varying(ρ)).$program_values)}
 
 method (lhs :: φ).$sub(using program_mask, specl rhs :: int) :: φ:
-  ~where Varying(PtrTo(_)) = φ
+  ~where Varying(PtrTo(!Erased)) = φ
   φ{simd_program_mask.sparse_sub(lhs.$program_values, rhs)}
 
-method (lhs :: φ && PtrTo(_)).$sub(using program_mask, rhs :: Varying(BinaryInteger)) :: Varying(φ):
+method (lhs :: PtrTo(!Erased) as φ).$sub(using program_mask, rhs :: Varying(BinaryInteger)) :: Varying(φ):
   Varying(φ){
     simd_program_mask.sparse_sub(
       (lhs :: Varying(φ)).$program_values,

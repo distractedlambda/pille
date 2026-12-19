@@ -188,12 +188,13 @@ type is known), and a fallback `$assign`. The specl arguments are checked agains
 their patterns when the type is formed. Constraining them can cause dependency
 cycles for recursive structs (`struct Node: next :: Ptr(Node)`), which is one
 reason `Ptr`'s argument is a plain `α :: type`. Pointers to erased types can be
-formed, converted, compared, and passed to and from Rhombus; only `RawPtr.load`
-and `RawPtr.store`, which typed pointers' `[]` goes through, reject erased types
-(`specl α :: !Erased`, `value :: !Erased as α`). An erased type's `byte_stride`
-is 0, so offsetting such a pointer doesn't move it, and the difference of two
-divides by zero: a panic under `check`, but actual undefined behavior under
-`allow`, so keep it out of tests.
+formed, converted, compared, and passed to and from Rhombus, but the operations
+that depend on the element's size reject them. Dereferencing goes through
+`RawPtr.load` and `RawPtr.store` (`specl α :: !Erased`,
+`value :: !Erased as α`), and offsets and differences, on scalar, `Simd`,
+`SparseSimd`, and `Varying` pointers, match `PtrTo(!Erased as α)`, because an
+erased type's `byte_stride` is 0. Give any new operation that scales by
+`α.byte_stride` the same constraint.
 
 ### Specl definitions
 

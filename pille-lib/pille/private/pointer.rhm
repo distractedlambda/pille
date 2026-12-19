@@ -239,57 +239,57 @@ method (specl φ && PtrTo(_)).$from_rhombus(raw :: RawPtr):
   φ.from_raw(raw)
 
 //==============================================================================
-method (ptr :: φ && PtrTo(α)).$add(offset :: UInt(_)) :: φ:
+method (ptr :: PtrTo(!Erased as α) as φ).$add(offset :: UInt(_)) :: φ:
   let offset = USize.cast_exact(offset)
   .{ptr.raw + offset * α.byte_stride}
 
-method (ptr :: φ && PtrTo(α)).$add(offset :: Int(_)) :: φ:
+method (ptr :: PtrTo(!Erased as α) as φ).$add(offset :: Int(_)) :: φ:
   let offset = ISize.cast_exact(offset)
   .{ptr.raw + offset * α.byte_stride}
 
-method (ptr :: φ && PtrTo(α)).$add(specl offset :: int) :: φ:
+method (ptr :: PtrTo(!Erased as α) as φ).$add(specl offset :: int) :: φ:
   .{ptr.raw + offset * α.byte_stride}
 
 //==============================================================================
-method (ptr :: φ && PtrTo(α)).$add_unchecked(offset :: Int(_)) :: φ:
+method (ptr :: PtrTo(!Erased as α) as φ).$add_unchecked(offset :: Int(_)) :: φ:
   .{ptr.raw +! ISize.cast_exact_unchecked(offset) *! α.byte_stride}
 
-method (ptr :: φ && PtrTo(α)).$add_unchecked(offset :: UInt(_)) :: φ:
+method (ptr :: PtrTo(!Erased as α) as φ).$add_unchecked(offset :: UInt(_)) :: φ:
   .{ptr.raw +! USize.cast_exact_unchecked(offset) *! α.byte_stride}
 
-method (ptr :: φ && PtrTo(α)).$add_unchecked(specl offset :: int) :: φ:
+method (ptr :: PtrTo(!Erased as α) as φ).$add_unchecked(specl offset :: int) :: φ:
   .{ptr.raw +! offset * α.byte_stride}
 
 //==============================================================================
-method (ptr :: φ && PtrTo(α)).$add_wrap(offset :: BinaryInteger) :: φ:
+method (ptr :: PtrTo(!Erased as α) as φ).$add_wrap(offset :: BinaryInteger) :: φ:
   .{ptr.raw +% ISize.cast_wrap(offset) *% α.byte_stride}
 
-method (ptr :: φ && PtrTo(α)).$add_wrap(specl offset :: int) :: φ:
+method (ptr :: PtrTo(!Erased as α) as φ).$add_wrap(specl offset :: int) :: φ:
   .{ptr.raw +% offset * α.byte_stride}
 
 //==============================================================================
-method (ptr :: φ && PtrTo(α)).$sub(amount :: BinaryInteger) :: φ:
+method (ptr :: PtrTo(!Erased) as φ).$sub(amount :: BinaryInteger) :: φ:
   ptr + (- ISize.cast_exact(amount))
 
-method (ptr :: φ && PtrTo(α)).$sub(specl amount :: int) :: φ:
+method (ptr :: PtrTo(!Erased) as φ).$sub(specl amount :: int) :: φ:
   ptr + (-amount)
 
 //==============================================================================
-method (ptr :: φ && PtrTo(_)).$sub_unchecked(amount :: BinaryInteger) :: φ:
+method (ptr :: PtrTo(!Erased) as φ).$sub_unchecked(amount :: BinaryInteger) :: φ:
   ptr +! (-! ISize.cast_exact_unchecked(amount))
 
-method (ptr :: φ && PtrTo(_)).$sub_unchecked(specl amount :: int) :: φ:
+method (ptr :: PtrTo(!Erased) as φ).$sub_unchecked(specl amount :: int) :: φ:
   ptr +! (-amount)
 
 //==============================================================================
-method (ptr :: φ && PtrTo(_)).$sub_wrap(amount :: BinaryInteger) :: φ:
+method (ptr :: PtrTo(!Erased) as φ).$sub_wrap(amount :: BinaryInteger) :: φ:
   ptr +% (-% ISize.cast_wrap(amount))
 
-method (ptr :: φ && PtrTo(_)).$sub_wrap(specl amount :: int) :: φ:
+method (ptr :: PtrTo(!Erased) as φ).$sub_wrap(specl amount :: int) :: φ:
   ptr +% (-amount)
 
 //==============================================================================
-method (ptr :: φ && PtrTo(α)).$sub(other :: φ) :: ISize:
+method (ptr :: PtrTo(!Erased as α) as φ).$sub(other :: φ) :: ISize:
   cond
   | ub.allowed:
       ptr -! other
@@ -301,10 +301,10 @@ method (ptr :: φ && PtrTo(α)).$sub(other :: φ) :: ISize:
       | panic("pointer difference is not a multiple of the element stride")
       bytes /← α.byte_stride
 
-method (ptr :: φ && PtrTo(α)).$sub_unchecked(other :: φ) :: ISize:
+method (ptr :: PtrTo(!Erased as α) as φ).$sub_unchecked(other :: φ) :: ISize:
   prim.sdiv_exact(ptr.raw -! other.raw, α.byte_stride :: ISize)
 
-method (ptr :: φ && PtrTo(α)).$sub_wrap(other :: φ) :: ISize:
+method (ptr :: PtrTo(!Erased as α) as φ).$sub_wrap(other :: φ) :: ISize:
   (ptr.raw -% other.raw) /← α.byte_stride
 
 //==============================================================================

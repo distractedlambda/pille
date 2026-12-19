@@ -18,3 +18,24 @@ check:
   ~is:
     for List(i in 0..57):
       42
+
+check:
+  // As outside `spmd`, offsetting a pointer to an erased type is
+  // rejected, whether the pointer or the offset varies.
+  let buf = new uint32_t[1]
+  hosted.pille(p :: PtrMut(Void) = buf):
+    spmd(4):
+      par_for (idx in 0..8):
+        p + idx
+    #void
+  ~throws "negated sub-binding matches"
+
+check:
+  let buf = new uint32_t[1]
+  hosted.pille(p :: PtrMut(Void) = buf):
+    spmd(4):
+      par_for (idx in 0..8):
+        let q :: Varying(PtrMut(Void)) = p
+        q - 1
+    #void
+  ~throws "negated sub-binding matches"

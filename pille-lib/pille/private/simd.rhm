@@ -87,7 +87,7 @@ method (ptrs :: Simd(RawPtr, n) as φ).$add_wrap(offsets :: Simd(BinaryInteger, 
   let offsets = Simd(ISize, n).cast_wrap(offsets)
   prim.ptradd(ptrs, offsets)
 
-method (ptrs :: Simd(PtrTo(α), n) as φ).$add_wrap(offsets :: Simd(BinaryInteger, n)) :: φ:
+method (ptrs :: Simd(PtrTo(!Erased as α), n) as φ).$add_wrap(offsets :: Simd(BinaryInteger, n)) :: φ:
   let offsets = Simd(ISize, n).cast_wrap(offsets)
   let offsets = offsets *% α.byte_stride
   prim.ptradd(ptrs, offsets)
@@ -227,7 +227,7 @@ method (mask :: Simd(Boolean, n)).sparse_add(
 
 //==============================================================================
 method (mask :: Simd(Boolean, n)).sparse_add(
-  ptr :: φ && SparseSimd(PtrTo(α), n),
+  ptr :: SparseSimd(PtrTo(!Erased as α), n) as φ,
   offset :: SparseSimd(Int(_), n),
 ) :: φ:
   let offset = mask.sparse_cast_exact(offset) :: SparseSimd(ISize, n)
@@ -239,7 +239,7 @@ method (mask :: Simd(Boolean, n)).sparse_add(
     ~to: φ)
 
 method (mask :: Simd(Boolean, n)).sparse_add(
-  ptr :: φ && SparseSimd(PtrTo(α), n),
+  ptr :: SparseSimd(PtrTo(!Erased as α), n) as φ,
   offset :: SparseSimd(UInt(_), n),
 ) :: φ:
   let offset = mask.sparse_cast_exact(offset) :: SparseSimd(USize, n)
@@ -251,7 +251,7 @@ method (mask :: Simd(Boolean, n)).sparse_add(
     ~to: φ)
 
 method (mask :: Simd(Boolean, n)).sparse_add(
-  ptr :: φ && SparseSimd(PtrTo(α), n),
+  ptr :: SparseSimd(PtrTo(!Erased as α), n) as φ,
   specl offset :: int,
 ) :: φ:
   prim.retype(
@@ -313,14 +313,14 @@ method (mask :: Simd(Boolean, n)).sparse_sub(
 
 //==============================================================================
 method (mask :: Simd(Boolean, n)).sparse_sub(
-  ptr :: φ && SparseSimd(PtrTo(_), n),
+  ptr :: SparseSimd(PtrTo(!Erased), n) as φ,
   amount :: SparseSimd(BinaryInteger, n),
 ) :: φ:
   let amount = mask.sparse_cast_exact(amount) :: SparseSimd(ISize, n)
   mask.sparse_add(ptr, mask.sparse_neg(amount))
 
 method (mask :: Simd(Boolean, n)).sparse_sub(
-  ptr :: φ && SparseSimd(PtrTo(_), n),
+  ptr :: SparseSimd(PtrTo(!Erased), n) as φ,
   specl amount :: int,
 ) :: SparseSimd(RawPtr, n):
   mask.sparse_add(ptr, -amount)
