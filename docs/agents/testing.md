@@ -1,0 +1,133 @@
+# Writing and running tests
+
+`CLAUDE.md` describes the two test styles and the rules about undefined behavior
+and poison. This file covers the mechanics behind them. The testsuite language
+is implemented in `pille-lib/pille/testsuite.rkt` (`testsuite.rhm` is only its
+`lang_bridge` stub), and the `hosted.pille` form in `pille-lib/pille/hosted.rhm`.
+
+## Running tests
+
+```sh
+raco test -j 8 pille/pille/tests                # whole suite, 8 files at a time
+raco test pille/pille/tests/pointer.rhm         # one file
+racket pille/pille/tests/pointer.rhm            # same tests, no summary line
+```
+
+- **Compile before testing.** `raco test` doesn't update `compiled/` files
+  (unless you pass `-y`). After you edit a module in `pille-lib`,
+  `pille-llvm-lib`, or `pille-spmd-lib`, run
+  `raco setup --pkgs pille-llvm-lib pille-lib pille-spmd-lib pille` (or
+  `raco make -v <test file>`) first. Otherwise Racket recompiles the edited
+  module in memory on every run, while the modules that depend on it load their
+  old compiled code.
+- Tests run in the module body, so `racket <file>` runs them too. That's
+  handy together with `PLTSTDERR` (see `debugging.md`).
+- `raco test` counts each `test:` in a testsuite file once per UB policy, so
+  the total is three times the number of `test:` blocks there.
+
+## `#lang pille/testsuite`
+
+A testsuite module is a `#lang pille` module plus two forms: `test:` and
+`assert`. Its body can hold any Pille definitions (`fun`, `struct`, `method`,
+`specl.def`, macros, ...) alongside `test:` blocks. The module collects the
+tests and runs them all at the end of the module body, so every definition is
+visible to every test, wherever it appears in the file.
+
+```rhombus
+test:
+  ~when ub.checked
+  ~expect_panic
+  let a :: Int(8) = 127
+  a + (1 :: Int(8))
+```
+
+- Options come before the body:
+  - `~when expr` or `~when: expr; ...`. A test can have several; all of them
+    must hold. Guards are specl expressions, evaluated once per policy with the
+    JIT's `Compiler` current, so `ub.checked`, `ub.suppressed`, `ub.allowed`,
+    `using_hosted_execution`, and comparisons like `RawPtr.byte_size == 8` all
+    work.
+  - `~expect_panic`: the body must panic.
+  - `~expect_concr_fail`: the body must fail concretization
+    (`Exn.Fail.Concretize`), e.g. a type error. It can't be combined with
+    `~expect_panic`.
+- The body is Pille code, compiled as `hosted.pille: body`. Its value is
+  discarded; the test passes if the body finishes (or panics, or fails
+  concretization, as expected).
+- `assert(e)` panics with `"assertion failed"` and the `assert`'s source
+  location.
+- A failure is printed as `<file>:<line>:<col>[ub_policy=<policy>]: <remark>:
+  <message>`, where the remark is one of "test panicked", "test failed
+  concretization", "test was expected to panic, but did not", "test was
+  expected to fail concretization, but did not", "error evaluating test guards",
+  or "test failed in an unexpected manner". After a guard error or an unexpected
+  exception, the runner replaces the JIT linker, so later tests start fresh.
+- `PILLE_UB_POLICY` has no effect here: `run_tests` calls
+  `hosted.configure_jit(~ub_policy: ...)` for each of `check`, `suppress`, and
+  `allow` in turn.
+- A testsuite can't look at a panic's message or at values on the Rhombus side.
+  Use a plain Rhombus test file for that.
+
+## Plain Rhombus test files
+
+These are `#lang rhombus/static` (or `rhombus/static/and_meta`) modules. They
+define Pille code with the `pille`-prefixed definition forms (`pille.fun`,
+`pille.struct`, `pille.method`, ...) and run it with `hosted.pille`:
+
+```rhombus
+check:
+  let buf = make_buffer(4)
+  hosted.pille(p :: Ptr(UInt(32)) = buf):
+    [p[], p[0], p[3]]
+  ~is [0, 0, 30]
+```
+
+`hosted.pille`'s optional argument list takes these forms (examples from
+`interop.rhm`):
+
+| Form | Meaning |
+| --- | --- |
+| `x :: Int(32) = rhm_expr` | a run-time argument of that Pille type, initialized from a Rhombus expression |
+| `x :: Int(32)` | the same, initialized from the Rhombus variable `x` |
+| `specl x` | the Rhombus value of `x`, passed as a specialization-time argument |
+| `specl (n :: nat) = rhm_expr` | a specl argument matched against a specl binding |
+| `specl.let w = 4` | a specl binding local to the body, usable in later arguments' types |
+
+Each `hosted.pille` site compiles one specialization per distinct list of
+`specl` argument values and caches it in the current JIT linker. The body's
+value is converted back to Rhombus. Returning a type that can't cross to Rhombus
+raises "Rhombus interop unsupported".
+
+- Compare results with `check: ... ~is value`. A panic is a `hosted.Panic`
+  (which extends `Exn.Fail`), so `~throws "message"` checks a panic's message,
+  just as it checks a concretization error's (`~throws "no applicable
+  overload"`).
+- **The JIT sees only overloads defined before it was created.** A `Compiler`
+  snapshots the global overload tables when it's constructed, and the global
+  JIT linker is created by the first `hosted.pille` call (or by
+  `hosted.configure_jit`). A `pille.fun` or `pille.method` defined after that
+  is invisible to the JIT until the next `hosted.configure_jit(...)`, and calls
+  to it fail with "no applicable overload". Put definitions before the first
+  `hosted.pille`, or call `hosted.configure_jit` after them (`jit_control.rhm`
+  tests this, and `pointer.rhm` relies on it).
+- Plain files use `PILLE_UB_POLICY` unless they pick a policy themselves.
+  To cover several policies in one file, call
+  `hosted.configure_jit(~ub_policy: #'suppress)` (etc.) before each section,
+  as `pointer.rhm` does. `hosted.configure_jit()` with no argument goes back to
+  the policy from the environment.
+
+## What to cover in a new feature's tests
+
+Look at the tests for the most similar existing feature first (e.g.
+`integer.rhm` for arithmetic, `pointer.rhm` for memory). Recent features were
+tested with:
+
+- the plain behavior, as `assert`s in a testsuite or `check ... ~is` in a plain
+  file;
+- `~expect_concr_fail` tests for programs that must be rejected (wrong types,
+  unsupported element types, ...);
+- for managed undefined behavior, a `~when ub.checked` + `~expect_panic` test
+  and a `~when ub.suppressed` test, as `CLAUDE.md` requires (in a plain file,
+  `~throws "<panic message>"` sections under each policy);
+- values that cross to Rhombus (arguments and results), when the feature adds a
+  type.
