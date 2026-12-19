@@ -89,4 +89,5 @@ When you report back, list the prose that needs a human. That means each new ent
 ## Conventions
 
 - Files divide top-level sections with `//====...` comment lines.
+- In specl patterns, name what a pattern matched with `pat as id` (`!Erased as α`, `PtrTo(_) as φ`), not `id && pat` (`α && !Erased`, `φ && PtrTo(_)`). The latter is an older style that's being phased out: don't write it in new code, and prefer `as` in patterns you're changing anyway.
 - Commit subjects are short and imperative. "Repair ..." is used for bug fixes.

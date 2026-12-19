@@ -97,6 +97,10 @@ method (lhs :: (Int(_) || Simd(Int(_), _)) as α).$add_unchecked(rhs :: α) :: �
   are Greek letters: α, β, γ for operand types, σ for a coercion's source, δ for
   its destination, φ for the receiver's own type, τ for one bound by `where`.
   Widths are `w`.
+- Name what a pattern matched with `pat as id` (`!Erased as α`,
+  `PtrTo(_) as φ`), not `id && pat` (`α && !Erased`, `φ && PtrTo(_)`). The
+  latter is an older style that's being phased out, though much of the code
+  (and some examples below) still uses it.
 
 ## Definition forms
 
