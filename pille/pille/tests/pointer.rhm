@@ -771,5 +771,99 @@ check:
     [mid.len, mid[0], mid[2], s[3..].len, s[..2].len]
   ~is [3, 10, 30, 2, 2]
 
+check:
+  // Misaligned accesses are allowed, because they're performed with an
+  // alignment of 1.
+  let buf = new uint8_t[8]
+  for (i in 0..8):
+    mem buf[i] := 0
+  hosted.pille(r :: RawPtr = buf):
+    (r + 1).store(0x01020304 :: UInt(32))
+    let p = PtrMut(UInt(32)).from_raw(r + 1)
+    let q = Ptr(UInt(32)){r + 3}
+    [(r + 1).load(UInt(32)), p[], q[]]
+  ~is [0x01020304, 0x01020304, 0x0102]
+
+check:
+  let buf = new uint8_t[8]
+  for (i in 0..8):
+    mem buf[i] := 0
+  hosted.pille(r :: RawPtr = buf):
+    let p = PtrMut(UInt(32)).from_raw(r + 2)
+    p[] := 0x01020304
+    (r + 2).load(UInt(32))
+  ~is 0x01020304
+
+check:
+  // Overflowing pointer arithmetic wraps. (Like the overflow tests above,
+  // this relies on the buffer's address being below 2^63.)
+  let buf = make_buffer(1)
+  hosted.pille(p :: Ptr(UInt(32)) = buf, r :: RawPtr = buf):
+    let min :: ISize = ISize.min_value
+    let max :: USize = USize.max_value
+    let quarter :: USize = 2**62
+    [(r + min) + min == r,
+     (r - min) - min == r,
+     (r + max) + 1 == r,
+     p + quarter == p,
+     p - quarter == p]
+  ~is [#true, #true, #true, #true, #true]
+
+check:
+  let buf = make_buffer(1)
+  hosted.pille(r :: RawPtr = buf):
+    let min :: ISize = ISize.min_value
+    (r +% min) - r
+  ~is -9223372036854775808
+
+check:
+  // A typed difference that isn't a whole number of elements truncates.
+  let buf = make_buffer(2)
+  hosted.pille(r :: RawPtr = buf):
+    let p = Ptr(Tuple(UInt(8), UInt(8), UInt(8))).from_raw(r)
+    [Ptr(Tuple(UInt(8), UInt(8), UInt(8))).from_raw(r + 1) - p,
+     Ptr(Tuple(UInt(8), UInt(8), UInt(8))).from_raw(r + 4) - p]
+  ~is [0, 1]
+
+//==============================================================================
+// The `allow` policy
+//
+// These tests only exercise code generation, since any undefined behavior
+// they could check for would be real undefined behavior.
+
+hosted.configure_jit(~ub_policy: #'allow)
+
+check:
+  let buf = make_buffer(4)
+  hosted.pille(p :: PtrMut(UInt(32)) = buf, r :: RawPtr = buf):
+    let i :: Int(8) = 1
+    let u :: UInt(64) = 2
+    p[3] := 33
+    (r + 4).store(11 :: UInt(32))
+    [p[], (p + i)[], (p + u)[], ((p + 3) - i)[], ((p + 3) - u)[], (p + 3)[-1],
+     (r + 12).load(UInt(32)), ((r + 12) - 4).load(UInt(32)),
+     (p + 3) - p, (r + 12) - r, (p +! 3) -! p, (r +% 12) -% r]
+  ~is [0, 11, 20, 20, 11, 20,
+       33, 20,
+       3, 12, 3, 12]
+
+check:
+  // Wrapping arithmetic is still defined.
+  let buf = make_buffer(1)
+  hosted.pille(p :: Ptr(UInt(32)) = buf, r :: RawPtr = buf):
+    let min :: ISize = ISize.min_value
+    [(r +% min) +% min == r, p +% 2**62 == p, (RawPtr.null +% 8) -% 8 == RawPtr.null]
+  ~is [#true, #true, #true]
+
+check:
+  let buf = make_buffer(5)
+  hosted.pille(s :: Slice(UInt(32)) = [buf, 5]):
+    let mid = s[1..4]
+    var sum :: UInt(32) = 0
+    for (x in mid):
+      sum := sum + x
+    [mid.len, sum, s[3..].len, s[..2].len, s[4]]
+  ~is [3, 60, 2, 2, 40]
+
 //==============================================================================
 hosted.configure_jit()
