@@ -9,8 +9,8 @@ is implemented in `pille-lib/pille/testsuite.rkt` (`testsuite.rhm` is only its
 
 ```sh
 raco test -j 8 pille/pille/tests                # whole suite, 8 files at a time
-raco test pille/pille/tests/pointer.rhm         # one file
-racket pille/pille/tests/pointer.rhm            # same tests, no summary line
+raco test pille/pille/tests/pointer_hosted.rhm  # one file
+racket pille/pille/tests/pointer_hosted.rhm     # same tests, no summary line
 ```
 
 - **Compile before testing.** `raco test` doesn't update `compiled/` files
@@ -104,7 +104,7 @@ raises "Rhombus interop unsupported".
   overload"`). `~throws` looks for its string anywhere in the message, and a
   "no applicable overload" error lists why each overload didn't apply under
   "caused by:", so a test can match one of those reasons instead
-  (`~throws "negated sub-binding matches"` in `pointer.rhm`).
+  (`~throws "negated sub-binding matches"` in `pointer_hosted.rhm`).
 - **The JIT sees only overloads defined before it was created.** A `Compiler`
   snapshots the global overload tables when it's constructed, and the global
   JIT linker is created by the first `hosted.pille` call (or by
@@ -112,11 +112,11 @@ raises "Rhombus interop unsupported".
   is invisible to the JIT until the next `hosted.configure_jit(...)`, and calls
   to it fail with "no applicable overload". Put definitions before the first
   `hosted.pille`, or call `hosted.configure_jit` after them (`jit_control.rhm`
-  tests this, and `pointer.rhm` relies on it).
+  tests this, and `pointer_hosted.rhm` relies on it).
 - Plain files use `PILLE_UB_POLICY` unless they pick a policy themselves.
   To cover several policies in one file, call
   `hosted.configure_jit(~ub_policy: #'suppress)` (etc.) before each section,
-  as `pointer.rhm` does, or put the `check`s in a `for` loop over the
+  as `pointer_hosted.rhm` does, or put the `check`s in a `for` loop over the
   policies, as `alloc_hosted.rhm` does. `hosted.configure_jit()` with no
   argument goes back to the policy from the environment.
 
@@ -134,8 +134,8 @@ bad alignment), as `alloc.rhm` does. A testsuite checks alignment with
 ## What to cover in a new feature's tests
 
 Look at the tests for the most similar existing feature first (e.g.
-`integer.rhm` for arithmetic, `pointer.rhm` for memory). Recent features were
-tested with:
+`integer.rhm` for arithmetic, `pointer_hosted.rhm` for memory). Recent
+features were tested with:
 
 - the plain behavior, as `assert`s in a testsuite or `check ... ~is` in a plain
   file;
