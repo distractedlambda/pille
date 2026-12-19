@@ -190,6 +190,10 @@
 }
 
 @doc(
+  coercion (ptr :: PtrTo(_)) :: RawPtr
+){}
+
+@doc(
   method (specl PtrTo(α)).from_raw(raw :: RawPtr)
 ){
   Creates a new @pille_specl_expr(Ptr) or

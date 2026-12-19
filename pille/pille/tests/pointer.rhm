@@ -97,6 +97,22 @@ check:
   ~throws "incompatible types"
 
 check:
+  // Typed pointers coerce to `RawPtr`.
+  let buf = make_buffer(4)
+  hosted.pille(p :: Ptr(UInt(32)) = buf, m :: PtrMut(UInt(32)) = buf):
+    let r :: RawPtr = p + 1
+    [r.load(UInt(32)),
+     ((m + 2) :: RawPtr).load(UInt(32)),
+     NotASlice{p + 3, 1}.ptr.load(UInt(32))]
+  ~is [10, 20, 30]
+
+check:
+  let buf = make_buffer(4)
+  hosted.pille(r :: RawPtr = buf):
+    r :: Ptr(UInt(32))
+  ~throws "incompatible types"
+
+check:
   let buf = make_buffer(4)
   hosted.pille(p :: Ptr(UInt(32)) = buf):
     p[0] := 1

@@ -182,6 +182,9 @@ export specl_bind.macro 'PtrTo($(α :: specl_bind_meta.Parsed))':
 coercion (p :: PtrMut(α && !Erased)) :: Ptr(α):
   .{p.$ptr_raw}
 
+coercion (p :: PtrTo(_)) :: RawPtr:
+  p.$ptr_raw
+
 unify(PtrMut(α), Ptr(α)): Ptr(α)
 
 //==============================================================================
