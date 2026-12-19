@@ -213,7 +213,7 @@
 }
 
 @doc(
-  property (specl φ && PtrTo(_)).null :: φ
+  property (specl PtrTo(_) as φ).null :: φ
 
   property (ptr :: PtrTo(_)).is_null :: Boolean
 ){}

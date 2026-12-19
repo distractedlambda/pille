@@ -218,8 +218,8 @@ method (specl φ && PtrTo(α)).from_raw(raw :: RawPtr) :: φ:
   .{raw}
 
 //==============================================================================
-property (specl φ && PtrTo(_)).null :: φ:
-  .{RawPtr.null}
+property (specl PtrTo(_) as φ).null :: φ:
+  .{.null}
 
 property (ptr :: PtrTo(_)).is_null :: Boolean:
   ptr.raw.is_null
