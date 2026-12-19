@@ -31,7 +31,8 @@ its `lang_bridge` stub). What it binds:
   `let`, `var`, labeled blocks, `break`, `continue`, `::`, `:=`, `.`, `faux`,
   `specl(...)`, `type_of`, `rhombus(...)`, `using_hosted_execution`, `ub.*`;
   specl annotations such as `int`, `nat`, `pos_int`, `type`, `alignment`,
-  `string`, `srcloc` (`kernel/specl_annot_forms.rhm`).
+  `string`, `srcloc`, and the annotation forms `!`, `&&`, `||`, `maybe`,
+  `matching` (`kernel/specl_annot_forms.rhm`).
 - **`prim`**, the primitive operations. `main.rkt` re-exports the kernel
   `except: prim`, so only kernel-language modules can use them.
 
@@ -155,6 +156,7 @@ coercion (specl value :: int) :: Int(width) as α:       // int.rhm
   prim.constant_int(α, value)
 
 unify(PtrMut(α), Ptr(α)): Ptr(α)                        // pointer.rhm
+unify(PtrTo(_), RawPtr): RawPtr
 ```
 
 - `coercion` is sugar for a `$coerce_to` method. The body's type must be exactly
@@ -166,6 +168,10 @@ unify(PtrMut(α), Ptr(α)): Ptr(α)                        // pointer.rhm
   function `unify(α, β)` (`unify.rhm`) tries both argument orders, so write each
   rule in one direction only. The binary operators call `unify` when the operand
   types differ (see below), and so do `if` branches.
+- A `unify` rule changes what mixed-type operators mean. With the `RawPtr` rule,
+  `p == r` and `p - r` (a typed `p`, a raw `r`) compare and subtract as
+  `RawPtr`s, so `p - r` is a difference in bytes, while `p - q` between typed
+  pointers counts elements.
 
 ### `struct`
 
@@ -180,8 +186,14 @@ specl arguments), a `specl_bind` pattern and `specl.annot` named `Ptr`, a read
 and write property per field, a `$new` (so `Ptr(α){raw}` or `.{raw}` where the
 type is known), and a fallback `$assign`. The specl arguments are checked against
 their patterns when the type is formed. Constraining them can cause dependency
-cycles for recursive structs (`struct Node: next :: Ptr(Node)`), which is why
-`Erased` is checked on the methods rather than on `Ptr`'s argument.
+cycles for recursive structs (`struct Node: next :: Ptr(Node)`), which is one
+reason `Ptr`'s argument is a plain `α :: type`. Pointers to erased types can be
+formed, converted, compared, and passed to and from Rhombus; only `RawPtr.load`
+and `RawPtr.store`, which typed pointers' `[]` goes through, reject erased types
+(`specl α :: !Erased`, `value :: !Erased as α`). An erased type's `byte_stride`
+is 0, so offsetting such a pointer doesn't move it, and the difference of two
+divides by zero: a panic under `check`, but actual undefined behavior under
+`allow`, so keep it out of tests.
 
 ### Specl definitions
 
@@ -209,12 +221,25 @@ cycles for recursive structs (`struct Node: next :: Ptr(Node)`), which is why
   bindings. Without it, `x :: Erased` would bind a metavariable named `Erased`
   (see the pitfall below).
 
+**Annotations and bindings have separate `!`, `&&`, and `||` forms**, and the
+position decides which one applies. After `::` inside a pattern, or after
+`is_a`, it's an annotation: `specl α :: !Erased` (`RawPtr.load`) applies the
+annotation `!` to the `specl.annot`. A parameter's own `:: pat` is a binding
+pattern, so `value :: !Erased as α` (`RawPtr.store`) applies the binding `!` to
+the `specl_bind` macro. Either failure is `Recoverable`, so the overload just
+doesn't apply, but the messages differ: "target does not satisfy annotation"
+for an annotation, "negated sub-binding matches" for a `!` binding.
+
 ### Macros in Pille's spaces
 
 - `expr.macro` (a Pille expression): `panic.rhm`, `cond.rhm`, the `..`
   operator in `range.rhm` (with `~order`).
 - `specl_bind.macro` (a pattern):
-  `'(Ptr(τ) || PtrMut(τ)) where ($α && !Erased) = τ'` (`PtrTo` in `pointer.rhm`).
+  `'(Ptr(τ) || PtrMut(τ)) where $α = τ'` (`PtrTo` in `pointer.rhm`).
+- `specl_annot.macro` (an annotation) compiles to a Rhombus predicate:
+  `specl_annot_meta.unpack_rhombus_predicate` gets an operand's predicate
+  expression, and `pack_rhombus_predicate` wraps a new one (`!`, `&&`, and `||`
+  in `kernel/specl_annot_forms.rhm`).
 - `specl_expr.macro`, `labeled_expr.macro` (`loop.rhm`),
   `local_defn.macro`, and `global_defn.macro` for table-driven definitions
   (`compare_ops` and `checked_div_ops` in `int.rhm`, `generic_binops` in
@@ -317,9 +342,10 @@ same type.
   `'σ :: type when type_of(faux(σ) :: ($δ))'` (`CoercesTo`).
 - Patterns: `Int(w)`, `UInt(_)`, `Simd(e, n)`, `Specl(n :: int)`, `p && q`,
   `p || q`, `p as id`, `p when test`, `p where pat = expr`, `!p`, `_`,
-  `x :: annot`, `equal_to(e)`. **A bare identifier that's bound in `specl_expr`
-  is an equality pattern; an unbound one is a metavariable**, and repeated
-  metavariables must match the same value.
+  `x :: annot`, `equal_to(e)`. Annotations: `int`, `type`, a type trait,
+  `!a`, `a && b`, `a || b`, `maybe(a)`, `matching(pat)`. **A bare identifier
+  that's bound in `specl_expr` is an equality pattern; an unbound one is a
+  metavariable**, and repeated metavariables must match the same value.
 - `specl.match e | pat: body | ...` picks the first matching case at compile
   time and concretizes only that body. Likewise, `if` with a specl `Boolean` test
   concretizes only the branch it takes, and `cond`, `when`, `unless`, `&&`, and

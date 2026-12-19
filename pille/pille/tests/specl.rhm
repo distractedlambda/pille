@@ -277,6 +277,25 @@ test:
   specl.assert(twice is_a function)
 
 test:
+  specl.assert("s" is_a !int)
+  specl.assert(!(1 is_a !int))
+  specl.assert(!(1 is_a !(string || int)))
+  // `!` binds more tightly than `&&` and `||`.
+  specl.assert(1 is_a (!string && int))
+  specl.assert(1 is_a (!int || int))
+  specl.assert(5 matches (n :: !string))
+  specl.assert(!("s" matches (n :: !string)))
+
+fun negated_annot
+| (specl x :: !string): 1
+| (specl x :: string): 2
+
+test:
+  // A failed `!` annotation on a parameter only makes that case not apply.
+  assert(negated_annot(5) == 1)
+  assert(negated_annot("s") == 2)
+
+test:
   // The Rhombus code needs its own imports.
   specl.let m:
     #%rhombus:

@@ -9,6 +9,12 @@ test:
   assert(Ptr(Int(32)).null.raw == RawPtr.null)
   assert(Ptr(Int(32)).null == PtrMut(Int(32)).null)
 
+test:
+  // Pointers to erased types have null pointers too.
+  assert(Ptr(Void).null.is_null)
+  assert(PtrMut(Never).null.raw == RawPtr.null)
+  assert(type_of(Ptr(Void).null) == Ptr(Void))
+
 //==============================================================================
 // Offsets
 

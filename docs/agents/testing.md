@@ -101,7 +101,10 @@ raises "Rhombus interop unsupported".
 - Compare results with `check: ... ~is value`. A panic is a `hosted.Panic`
   (which extends `Exn.Fail`), so `~throws "message"` checks a panic's message,
   just as it checks a concretization error's (`~throws "no applicable
-  overload"`).
+  overload"`). `~throws` looks for its string anywhere in the message, and a
+  "no applicable overload" error lists why each overload didn't apply under
+  "caused by:", so a test can match one of those reasons instead
+  (`~throws "negated sub-binding matches"` in `pointer.rhm`).
 - **The JIT sees only overloads defined before it was created.** A `Compiler`
   snapshots the global overload tables when it's constructed, and the global
   JIT linker is created by the first `hosted.pille` call (or by

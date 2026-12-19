@@ -113,6 +113,20 @@ check:
   ~throws "incompatible types"
 
 check:
+  // A typed pointer and a `RawPtr` unify to `RawPtr`, so a difference
+  // between them is in bytes.
+  let buf = make_buffer(4)
+  hosted.pille(p :: Ptr(UInt(32)) = buf,
+               m :: PtrMut(UInt(32)) = buf,
+               r :: RawPtr = buf,
+               c :: Boolean = #false):
+    specl.assert(type_of(if c | p | r) == RawPtr)
+    specl.assert(type_of(if c | r | m) == RawPtr)
+    [p == r, p + 1 == r, r < m + 1, (p + 2) - r, r - (m + 1),
+     (if c | p + 1 | r + 8).load(UInt(32))]
+  ~is [#true, #false, #true, 8, -4, 20]
+
+check:
   let buf = make_buffer(4)
   hosted.pille(p :: Ptr(UInt(32)) = buf):
     p[0] := 1
@@ -410,6 +424,8 @@ check:
     specl.assert(UInt(8) matches !Erased)
     specl.assert(Tuple(UInt(8), Void) matches !Erased)
     specl.assert(Ptr(Void) matches !Erased)
+    specl.assert(Ptr(Void) matches PtrTo(Void))
+    specl.assert(PtrMut(Specl(5)) matches PtrTo(_))
     #void
   ~is #void
 
@@ -434,7 +450,31 @@ check:
   ~throws "no applicable overload"
 
 check:
-  // Pointers to erased types can be formed, but not used.
+  // Pointers to erased types can be formed, converted, and compared...
+  let buf = make_buffer(1)
+  hosted.pille(p :: RawPtr = buf):
+    let q = Ptr(Void).from_raw(p)
+    let m = PtrMut(Never).from_raw(p)
+    [q.raw == p, (m :: RawPtr) == p, q == Ptr(Void).from_raw(p), q.is_null]
+  ~is [#true, #true, #true, #false]
+
+check:
+  // ...and passed to and from Rhombus...
+  let buf = make_buffer(4)
+  let p :~ ptr_t:
+    hosted.pille(p :: Ptr(Void) = buf):
+      Ptr(Void).from_raw(p.raw + 8)
+  mem (cast (uint32_t*) p)[0]
+  ~is 20
+
+check:
+  // ...but not dereferenced.
+  let buf = make_buffer(1)
+  hosted.pille(p :: Ptr(Void) = buf):
+    p[]
+  ~throws "no applicable overload"
+
+check:
   let buf = make_buffer(1)
   hosted.pille(p :: RawPtr = buf):
     let q = PtrMut(Specl(5)){p}
