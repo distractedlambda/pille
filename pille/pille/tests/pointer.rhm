@@ -546,6 +546,45 @@ check:
   ~is [#true, #true, #true, #true, #true, #true, #true]
 
 //==============================================================================
+// Null pointers (see also `null_pointer.rhm`)
+
+check:
+  let buf = make_buffer(1)
+  hosted.pille(p :: Ptr(UInt(32)) = buf, r :: RawPtr = buf):
+    [p.is_null, r.is_null, (r +% 4).is_null]
+  ~is [#false, #false, #false]
+
+check:
+  // Null pointers survive a round trip through Rhombus.
+  let null :~ ptr_t:
+    hosted.pille:
+      Ptr(UInt(32)).null
+  hosted.pille(p :: PtrMut(UInt(32)) = null, r :: RawPtr = null):
+    [p.is_null, r.is_null]
+  ~is [#true, #true]
+
+check:
+  hosted.pille:
+    RawPtr.null.load(UInt(32))
+  ~throws "null pointer dereference"
+
+check:
+  hosted.pille:
+    PtrMut(UInt(32)).null[] := 1
+  ~throws "null pointer dereference"
+
+check:
+  hosted.pille:
+    Ptr(UInt(32)).null + 1
+  ~throws "nonzero offset from null pointer"
+
+check:
+  hosted.pille:
+    let one :: ISize = 1
+    RawPtr.null - one
+  ~throws "nonzero offset from null pointer"
+
+//==============================================================================
 // Returning typed pointers and slices to Rhombus
 
 check:

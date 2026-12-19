@@ -29,6 +29,12 @@
 }
 
 @doc(
+  property (specl RawPtr).null :: RawPtr
+
+  property (ptr :: RawPtr).is_null :: Boolean
+){}
+
+@doc(
   method (ptr :: RawPtr).load(specl (α :: type) && !Erased) :: α
 
   method (ptr :: RawPtr).load(
@@ -192,6 +198,12 @@
   behavior} for @rhombus(raw) to not be aligned to at least
   @pille_specl_expr(α.byte_align).
 }
+
+@doc(
+  property (specl φ && PtrTo(_)).null :: φ
+
+  property (ptr :: PtrTo(_)).is_null :: Boolean
+){}
 
 @doc(
   property (ptr :: PtrTo(α)).raw :: RawPtr

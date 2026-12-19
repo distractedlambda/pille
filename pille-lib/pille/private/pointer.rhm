@@ -14,19 +14,37 @@ fun check_align(ptr :: RawPtr, specl align :: alignment) :: Void:
   | panic("misaligned pointer")
 
 //==============================================================================
+fun check_access(ptr :: RawPtr, specl align :: alignment) :: Void:
+  when ptr.is_null | panic("null pointer dereference")
+  check_align(ptr, align)
+
+//==============================================================================
+fun check_offset(ptr :: RawPtr, offset :: ISize || USize) :: Void:
+  // Under the `allow` policy, `+` lowers to an `inbounds` GEP, and the only
+  // pointer in bounds of a null pointer is the null pointer itself.
+  when ptr.is_null && offset != 0 | panic("nonzero offset from null pointer")
+
+//==============================================================================
+property (specl RawPtr).null :: RawPtr:
+  prim.zeroes(RawPtr)
+
+property (ptr :: RawPtr).is_null :: Boolean:
+  ptr == RawPtr.null
+
+//==============================================================================
 method (ptr :: RawPtr).load(specl (α :: type) && !Erased) :: α:
   ptr.load(α, α.byte_align)
 
 //==============================================================================
 method (ptr :: RawPtr).load(specl (α :: type) && !Erased, specl align :: alignment) :: α:
-  // FIXME: null check, other related stuff
+  // FIXME: other related stuff
   cond
   | ub.allowed:
       prim.load(α, align, ptr)
   | ub.suppressed:
       prim.load(α, 1, ptr)
   | ub.checked:
-      check_align(ptr, align)
+      check_access(ptr, align)
       prim.load(α, align, ptr)
 
 //==============================================================================
@@ -41,7 +59,7 @@ method (ptr :: RawPtr).store(value :: α && !Erased, specl align :: alignment) :
   | ub.suppressed:
       prim.store(1, ptr, value)
   | ub.checked:
-      check_align(ptr, align)
+      check_access(ptr, align)
       prim.store(align, ptr, value)
 
 //==============================================================================
@@ -53,6 +71,7 @@ method (ptr :: RawPtr).$add(offset :: Int(_)) :: RawPtr:
       ptr +% offset
   | ub.checked:
       let offset = ISize.cast_exact(offset)
+      check_offset(ptr, offset)
       let new = ptr +% offset
       if (offset > 0 && new ≤ ptr) || (offset < 0 && new ≥ ptr)
       | panic("pointer arithmetic overflow/underflow")
@@ -66,6 +85,7 @@ method (ptr :: RawPtr).$add(offset :: UInt(_)) :: RawPtr:
       ptr +% offset
   | ub.checked:
       let offset = USize.cast_exact(offset)
+      check_offset(ptr, offset)
       let new = ptr +% offset
       if new < ptr
       | panic("pointer arithmetic overflow")
@@ -168,6 +188,13 @@ unify(PtrMut(α), Ptr(α)): Ptr(α)
 method (specl φ && PtrTo(α)).from_raw(raw :: RawPtr) :: φ:
   when ub.checked | check_align(raw, α.byte_align)
   .{raw}
+
+//==============================================================================
+property (specl φ && PtrTo(_)).null :: φ:
+  .{RawPtr.null}
+
+property (ptr :: PtrTo(_)).is_null :: Boolean:
+  ptr.raw.is_null
 
 //==============================================================================
 property (ptr :: PtrTo(_)).raw :: RawPtr:

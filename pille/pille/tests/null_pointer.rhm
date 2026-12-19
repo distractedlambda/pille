@@ -1,0 +1,82 @@
+#lang pille/testsuite
+
+test:
+  assert(RawPtr.null.is_null)
+  assert(Ptr(Int(32)).null.is_null)
+  assert(PtrMut(Int(32)).null.is_null)
+  assert(type_of(Ptr(Int(32)).null) == Ptr(Int(32)))
+  assert(type_of(PtrMut(Int(32)).null) == PtrMut(Int(32)))
+  assert(Ptr(Int(32)).null.raw == RawPtr.null)
+  assert(Ptr(Int(32)).null == PtrMut(Int(32)).null)
+
+test:
+  ~expect_concr_fail
+  Ptr(Void).null
+
+//==============================================================================
+// Offsets
+
+test:
+  // A zero offset leaves a null pointer null, under every policy.
+  let zero :: USize = 0
+  let izero :: ISize = 0
+  assert((RawPtr.null + 0).is_null)
+  assert((RawPtr.null + zero).is_null)
+  assert((RawPtr.null - izero).is_null)
+  assert((Ptr(Int(32)).null + zero).is_null)
+  assert((Ptr(Int(32)).null - 0).is_null)
+
+test:
+  // Wrapping arithmetic is defined on null pointers.
+  let p = RawPtr.null +% 8
+  assert(!p.is_null)
+  assert((p -% 8).is_null)
+  assert((Ptr(Int(32)).null +% 2).raw == p)
+  assert(((Ptr(Int(32)).null +% 2) -% 2).is_null)
+
+test:
+  ~when ub.checked
+  ~expect_panic
+  RawPtr.null + 1
+
+test:
+  ~when ub.checked
+  ~expect_panic
+  let one :: ISize = 1
+  RawPtr.null - one
+
+test:
+  ~when ub.checked
+  ~expect_panic
+  let one :: USize = 1
+  Ptr(Int(32)).null + one
+
+test:
+  ~when ub.suppressed
+  let p = RawPtr.null + 8
+  assert(p == RawPtr.null +% 8)
+  assert((p - 8).is_null)
+  assert((Ptr(Int(32)).null + 2).raw == p)
+
+//==============================================================================
+// Dereferencing
+
+test:
+  ~when ub.checked
+  ~expect_panic
+  RawPtr.null.load(Int(32))
+
+test:
+  ~when ub.checked
+  ~expect_panic
+  RawPtr.null.store(1 :: Int(32))
+
+test:
+  ~when ub.checked
+  ~expect_panic
+  Ptr(Int(32)).null[]
+
+test:
+  ~when ub.checked
+  ~expect_panic
+  PtrMut(Int(32)).null[] := 1
