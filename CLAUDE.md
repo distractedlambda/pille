@@ -82,7 +82,9 @@ When you report back, list the prose that needs a human. That means each new ent
 
 ## Agent docs
 
-`docs/agents/` holds documentation for agents that's too detailed for this file and isn't covered by the human-written docs. Agents write and maintain it, so the rule against writing documentation prose doesn't apply there. `docs/agents/README.md` lists the files and says when to read each: `kernel.md` for language features, `compiler.md` for concretization, lowering, and the runtime, `testing.md`, `debugging.md`, `llvm-bindings.md`, and `manual.md` for doc entries. When your change makes a note there inaccurate, update the note in the same commit.
+`docs/agents/` holds documentation for agents that's too detailed for this file and isn't covered by the human-written docs. Agents write and maintain it, so the rule against writing documentation prose doesn't apply there. `docs/agents/README.md` lists the files and says when to read each: `kernel.md` for language features, `compiler.md` for concretization, lowering, and the runtime, `testing.md`, `debugging.md`, `llvm-bindings.md`, and `manual.md` for doc entries.
+
+**Keep these docs up to date as part of every change.** Before you commit, check whether your change affects anything they describe, such as a module's location, a definition form, a command, a convention, or a pitfall. If it does, update the notes in the same commit. Also add a note when you had to work out something that a future agent would otherwise have to rediscover, and fix any note you find to be wrong, even if your change didn't cause the error. The same applies to this file.
 
 ## Conventions
 
