@@ -210,6 +210,8 @@ coercion (p :: PtrTo(_)) :: RawPtr:
 
 unify(PtrMut(α), Ptr(α)): Ptr(α)
 
+unify(PtrTo(_), RawPtr): RawPtr
+
 //==============================================================================
 method (specl φ && PtrTo(α)).from_raw(raw :: RawPtr) :: φ:
   when ub.checked | check_align(raw, α.byte_align)

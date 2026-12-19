@@ -199,6 +199,7 @@
 
 @doc(
   coercion (ptr :: PtrTo(_)) :: RawPtr
+  unify(PtrTo(_), RawPtr): RawPtr
 ){}
 
 @doc(
