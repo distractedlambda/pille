@@ -65,8 +65,14 @@ test:
 - `PILLE_UB_POLICY` has no effect here: `run_tests` calls
   `hosted.configure_jit(~ub_policy: ...)` for each of `check`, `suppress`, and
   `allow` in turn.
-- A testsuite can't look at a panic's message or at values on the Rhombus side.
-  Use a plain Rhombus test file for that.
+- A testsuite can `import:` Pille libraries, e.g. `pille/spmd/embedded open`
+  in `spmd/basics.rhm`.
+- A testsuite can't look at a panic's message, at why concretization failed
+  (`~expect_concr_fail` passes on any failure, a typo included), or at values
+  on the Rhombus side. Use a plain Rhombus test file for that. A feature tested
+  both ways gets a pair of files: `alloc.rhm` and `pointer.rhm` are
+  testsuites, and `alloc_hosted.rhm` and `pointer_hosted.rhm` hold the checks
+  that need Rhombus.
 
 ## Plain Rhombus test files
 
@@ -131,11 +137,21 @@ failures that happen before the allocator is called (an overflowing size, a
 bad alignment), as `alloc.rhm` does. A testsuite checks alignment with
 `USize.cast_wrap(ptr -% RawPtr.null) % align == 0`.
 
+A testsuite gets memory to work on by allocating it, as `make_buffer` in
+`pointer.rhm` does; tests needn't free it. Memory from `alloc` is
+uninitialized, so store to it before loading, or allocate with `SliceMut.new`
+or `PtrMut.new`, which take an initial value. A test moved from a plain file
+that ran under one policy (with memory from Rhombus's `ffi`) runs under all
+three in a testsuite, so guard anything that's managed undefined behavior under
+`allow`: a misaligned access, a `+` that leaves its allocation (an `inbounds`
+GEP there, and LLVM knows an allocation's size), a typed difference that isn't
+a whole number of elements, and so on.
+
 ## What to cover in a new feature's tests
 
 Look at the tests for the most similar existing feature first (e.g.
-`integer.rhm` for arithmetic, `pointer_hosted.rhm` for memory). Recent
-features were tested with:
+`integer.rhm` for arithmetic, `pointer.rhm` and `pointer_hosted.rhm` for
+memory). Recent features were tested with:
 
 - the plain behavior, as `assert`s in a testsuite or `check ... ~is` in a plain
   file;

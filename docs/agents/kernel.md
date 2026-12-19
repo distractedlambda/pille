@@ -50,7 +50,9 @@ modules, which a feature module imports as needed:
 | `iter.rhm`, `loop.rhm`, `range.rhm` | `for`, `while`, `..` |
 
 `pille-spmd-lib` is written in the public `#lang pille` instead, so it has no
-`prim`.
+`prim`. It has no overloads for slices: inside `spmd`, indexing a slice with a
+`Varying` index fails with "no applicable overload", so code indexes the
+slice's `ptr` instead (`tests/spmd/basics.rhm`).
 
 ### Escaping to Rhombus
 
@@ -121,7 +123,10 @@ property (inout ptr :: φ && PtrTo(_)).raw := (new_raw :: RawPtr):
 - **`:: pat` on a parameter is a specl binding pattern matched against the
   argument's type. It never coerces.** An `Int(8)` argument doesn't match
   `x :: Int(16)`; generic operators get around this with a `unify` fallback case
-  (below), and other callers convert explicitly (`x :: T`, `ptr.raw`).
+  (below), and other callers convert explicitly (`x :: T`, `ptr.raw`). A
+  literal argument (a `Specl`) doesn't match `x :: USize` either, so to accept
+  one, take `x :: CoercesTo(USize)` and coerce in the body
+  (`let size :: USize = size`, as `RawPtr.alloc` does).
 - `:: T` after the parameter list is the result type, and the body is coerced to
   it. **Declare it** unless the result type has to be inferred: recursion needs
   it (otherwise "dependency cycle during concretization"), and it makes the body

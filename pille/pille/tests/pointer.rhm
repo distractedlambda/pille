@@ -1,0 +1,453 @@
+#lang pille/testsuite
+
+// See also `pointer_hosted.rhm`, which checks panic messages and why
+// concretization fails, and passes pointers and slices between Pille and
+// Rhombus.
+
+// A buffer of `len` `UInt(32)`s holding 0, 10, 20, .... Tests don't free their
+// buffers.
+fun make_buffer(len :: CoercesTo(USize)) :: SliceMut(UInt(32)):
+  let buf = SliceMut(UInt(32)).alloc(len)
+  for (i in buf.indices):
+    buf[i] := UInt(32).cast_exact(i * 10)
+  buf
+
+fun set_and_peek(inout x :: UInt(32), p :: PtrMut(UInt(32))) :: UInt(32):
+  x := 77
+  // The caller's memory isn't updated until the call returns.
+  p[]
+
+fun bump(inout x :: UInt(32)) :: Void:
+  x := x + 1
+
+struct RawBox:
+  ptr :: RawPtr
+
+//==============================================================================
+// Typed pointers
+
+test:
+  let p :: Ptr(UInt(32)) = make_buffer(4).ptr
+  assert(p[] == 0)
+  assert(p[0] == 0)
+  assert(p[3] == 30)
+
+test:
+  let buf = make_buffer(4)
+  let p = buf.ptr
+  p[] := 7
+  p[2] := 9
+  assert(buf[0] == 7)
+  assert(buf[1] == 10)
+  assert(buf[2] == 9)
+  assert(buf[3] == 30)
+
+test:
+  // Offsets are scaled by the element's stride, and can have any
+  // integer type.
+  let p :: Ptr(UInt(32)) = make_buffer(4).ptr
+  let i :: Int(8) = 1
+  let u :: UInt(64) = 2
+  assert((p + 3)[] == 30)
+  assert((p + i)[] == 10)
+  assert((p + u)[] == 20)
+  assert(((p + 3) - 1)[] == 20)
+  assert(((p + 3) - i)[] == 20)
+  assert((p + 3)[-2] == 10)
+
+test:
+  let buf = SliceMut(UInt(16)).alloc(3)
+  buf[0] := 1
+  buf[1] := 2
+  buf[2] := 3
+  let p :: Ptr(UInt(16)) = buf.ptr
+  assert((p + 2)[] == 3)
+
+test:
+  let p :: Ptr(UInt(32)) = make_buffer(4).ptr
+  let q = p + 1
+  assert(p < q)
+  assert(p <= q)
+  assert(q > p)
+  assert(q >= p)
+  assert(p == p)
+  assert(p != q)
+  assert(!(p == q))
+  assert(!(q < p))
+
+test:
+  // A `PtrMut` coerces to a `Ptr`.
+  let p = make_buffer(4).ptr
+  let q :: Ptr(UInt(32)) = p
+  assert(q[1] == 10)
+
+test:
+  // Typed pointers coerce to `RawPtr`.
+  let m = make_buffer(4).ptr
+  let p :: Ptr(UInt(32)) = m
+  let r :: RawPtr = p + 1
+  assert(r.load(UInt(32)) == 10)
+  assert(((m + 2) :: RawPtr).load(UInt(32)) == 20)
+  assert(RawBox{p + 3}.ptr.load(UInt(32)) == 30)
+
+test:
+  // A typed pointer and a `RawPtr` unify to `RawPtr`, so a difference
+  // between them is in bytes.
+  let m = make_buffer(4).ptr
+  let p :: Ptr(UInt(32)) = m
+  let r :: RawPtr = m
+  let c :: Boolean = #false
+  specl.assert(type_of(if c | p | r) == RawPtr)
+  specl.assert(type_of(if c | r | m) == RawPtr)
+  assert(p == r)
+  assert(!(p + 1 == r))
+  assert(r < m + 1)
+  assert((p + 2) - r == 8)
+  assert(r - (m + 1) == -4)
+  assert((if c | p + 1 | r + 8).load(UInt(32)) == 20)
+
+//==============================================================================
+// Raw pointers
+
+test:
+  let p :: RawPtr = make_buffer(4).ptr
+  assert(p.load(UInt(32)) == 0)
+  assert((p + 4).load(UInt(32)) == 10)
+  assert((p + 12).load(UInt(32)) == 30)
+  assert(((p + 12) - 4).load(UInt(32)) == 20)
+
+test:
+  let buf = make_buffer(2)
+  let p :: RawPtr = buf.ptr
+  (p + 4).store(99 :: UInt(32))
+  assert(buf[0] == 0)
+  assert(buf[1] == 99)
+
+test:
+  // An explicit alignment allows unaligned access.
+  let p :: RawPtr = SliceMut.new(8, 0 :: UInt(8)).ptr
+  (p + 1).store(0x01020304 :: UInt(32), 1)
+  assert((p + 1).load(UInt(32), 1) == 0x01020304)
+
+test:
+  let p :: RawPtr = make_buffer(4).ptr
+  let q = p + 8
+  assert(p < q)
+  assert(p <= q)
+  assert(q > p)
+  assert(q >= p)
+  assert(p == p)
+  assert(p != q)
+  assert(!(p == q))
+
+test:
+  let p :: RawPtr = make_buffer(4).ptr
+  assert(PtrMut(UInt(32)).from_raw(p + 8)[] == 20)
+
+test:
+  let p = make_buffer(4).ptr
+  var q = p
+  q.raw := p.raw + 4
+  assert(q[] == 10)
+  assert(q.raw == (p + 1).raw)
+
+test:
+  // Assigned values are coerced to the element type before being stored.
+  let p = PtrMut.new(0xFFFFFFFF :: UInt(32))
+  p[] := (22 :: UInt(8))
+  assert(p[] == 22)
+
+//==============================================================================
+// Slices
+
+test:
+  let s :: Slice(UInt(32)) = make_buffer(5)
+  assert(s.len == 5)
+  assert(s[0] == 0)
+  assert(s[4] == 40)
+
+test:
+  let s = make_buffer(5)
+  s[1] := 11
+  // Assigned values are coerced to the element type.
+  s[2] := (22 :: UInt(8))
+  assert(s[0] == 0)
+  assert(s[1] == 11)
+  assert(s[2] == 22)
+  assert(s[3] == 30)
+  assert(s[4] == 40)
+
+test:
+  let s :: Slice(UInt(32)) = make_buffer(5)
+  var sum :: UInt(32) = 0
+  for (x in s):
+    sum := sum + x
+  assert(sum == 100)
+
+test:
+  let s :: Slice(UInt(32)) = make_buffer(5)
+  var sum :: USize = 0
+  for (i in s.indices):
+    sum := sum + i
+  assert(sum == 10)
+
+test:
+  let s :: Slice(UInt(32)) = make_buffer(5)
+  let mid = s[1..4]
+  let tail = s[2..]
+  let head = s[..2]
+  let all = s[..]
+  assert(mid.len == 3)
+  assert(mid[0] == 10)
+  assert(mid[2] == 30)
+  assert(tail.len == 3)
+  assert(tail[0] == 20)
+  assert(head.len == 2)
+  assert(head[1] == 10)
+  assert(all.len == 5)
+  assert(all[4] == 40)
+
+test:
+  let s :: Slice(UInt(32)) = make_buffer(5)
+  let five :: USize = 5
+  assert(s[five..five].len == 0)
+  assert(s[five..].len == 0)
+  assert(s[..five].len == 5)
+  assert(s[2..2].len == 0)
+
+test:
+  let s = make_buffer(5)
+  let ro :: Slice(UInt(32)) = s
+  assert(ro.len == 5)
+  assert(ro[3] == 30)
+
+test:
+  specl.assert(Slice(Int(8)).Ptr == Ptr(Int(8)))
+  specl.assert(SliceMut(Int(8)).Ptr == PtrMut(Int(8)))
+  specl.assert(RawSlice.Ptr == RawPtr)
+  specl.assert(Slice(Int(8)) matches SliceOf(Int(_)))
+  specl.assert(SliceMut(Int(8)) matches SliceOf(Int(8)))
+  specl.assert(!(RawSlice matches SliceOf(_)))
+  specl.assert(RawSlice matches AnySlice)
+  specl.assert(Ptr(Int(8)) matches PtrTo(Int(8)))
+  specl.assert(PtrMut(Int(8)) matches PtrTo(_))
+  specl.assert(!(RawPtr matches PtrTo(_)))
+
+//==============================================================================
+// Erased types
+
+test:
+  specl.assert(Void matches Erased)
+  specl.assert(Never matches Erased)
+  specl.assert(Specl(5) matches Erased)
+  specl.assert(Tuple() matches Erased)
+  specl.assert(UInt(8) matches !Erased)
+  specl.assert(Tuple(UInt(8), Void) matches !Erased)
+  specl.assert(Ptr(Void) matches !Erased)
+  specl.assert(Ptr(Void) matches PtrTo(Void))
+  specl.assert(PtrMut(Specl(5)) matches PtrTo(_))
+
+test:
+  // Pointers to erased types can be formed, converted, and compared.
+  let p :: RawPtr = make_buffer(1).ptr
+  let q = Ptr(Void).from_raw(p)
+  let m = PtrMut(Never).from_raw(p)
+  assert(q.raw == p)
+  assert((m :: RawPtr) == p)
+  assert(q == Ptr(Void).from_raw(p))
+  assert(!q.is_null)
+
+//==============================================================================
+// `inout` arguments use call-by-value-result
+
+test:
+  let p = make_buffer(1).ptr
+  assert(set_and_peek(p[0], p) == 0)
+  assert(p[0] == 77)
+
+test:
+  // The coordinate subexpressions of an `inout` argument are evaluated
+  // only once, even though the argument is both read and written.
+  let buf = make_buffer(3)
+  let p = buf.ptr
+  var count :: UInt(32) = 0
+  bump(p[block:
+           count := count + 1
+           count])
+  assert(count == 1)
+  assert(buf[0] == 0)
+  assert(buf[1] == 11)
+  assert(buf[2] == 20)
+
+//==============================================================================
+// Unsigned pointer offsets
+
+test:
+  let p :: Ptr(UInt(32)) = make_buffer(4).ptr
+  let r :: RawPtr = p
+  let u :: UInt(64) = 2
+  assert(((p + 3) - u)[] == 10)
+  assert(((r + 10) - u).load(UInt(32)) == 20)
+
+//==============================================================================
+// Wrapping and unchecked arithmetic
+
+test:
+  let p :: Ptr(UInt(32)) = make_buffer(4).ptr
+  let i :: Int(8) = 1
+  let u :: UInt(64) = 2
+  assert((p +! 3)[] == 30)
+  assert((p +! i)[] == 10)
+  assert((p +! u)[] == 20)
+  assert(((p +! 3) -! 1)[] == 20)
+  assert(((p +! 3) -! i)[] == 20)
+  assert(((p +! 3) -! u)[] == 10)
+  assert((p +% 3)[] == 30)
+  assert((p +% i)[] == 10)
+  assert((p +% u)[] == 20)
+  assert(((p +% 3) -% 1)[] == 20)
+  assert(((p +% 3) -% i)[] == 20)
+  assert(((p +% 3) -% u)[] == 10)
+
+test:
+  let r :: RawPtr = make_buffer(4).ptr
+  let i :: Int(8) = 4
+  let u :: UInt(64) = 8
+  assert((r +! 12).load(UInt(32)) == 30)
+  assert((r +! i).load(UInt(32)) == 10)
+  assert((r +! u).load(UInt(32)) == 20)
+  assert(((r +! 12) -! 4).load(UInt(32)) == 20)
+  assert(((r +! 12) -! i).load(UInt(32)) == 20)
+  assert(((r +! 12) -! u).load(UInt(32)) == 10)
+  assert((r +% 12).load(UInt(32)) == 30)
+  assert((r +% i).load(UInt(32)) == 10)
+  assert((r +% u).load(UInt(32)) == 20)
+  assert(((r +% 12) -% 4).load(UInt(32)) == 20)
+  assert(((r +% 12) -% i).load(UInt(32)) == 20)
+  assert(((r +% 12) -% u).load(UInt(32)) == 10)
+
+test:
+  // Wrapping arithmetic never panics, and wraps around the address space.
+  let p :: Ptr(UInt(32)) = make_buffer(1).ptr
+  let r :: RawPtr = p
+  let min :: ISize = ISize.min_value
+  let quarter :: USize = 2**62
+  assert((r +% min) +% min == r)
+  assert((r -% min) -% min == r)
+  assert((r +% USize.max_value) +% 1 == r)
+  assert(p +% quarter == p)
+  assert(p -% quarter == p)
+  assert(p +% 2**62 == p)
+  assert(p -% 2**62 == p)
+
+//==============================================================================
+// Null pointers (see also `null_pointer.rhm`)
+
+test:
+  let p :: Ptr(UInt(32)) = make_buffer(1).ptr
+  let r :: RawPtr = p
+  assert(!p.is_null)
+  assert(!r.is_null)
+  assert(!(r +% 4).is_null)
+
+//==============================================================================
+// Pointer differences
+
+test:
+  let m = make_buffer(4).ptr
+  let p :: Ptr(UInt(32)) = m
+  let r :: RawPtr = m
+  assert((p + 3) - p == 3)
+  assert(p - (p + 3) == -3)
+  assert((m + 2) - p == 2)
+  assert(p - (m + 2) == -2)
+  assert((r + 12) - r == 12)
+  assert(r - (r + 12) == -12)
+  assert((p + 3) -% p == 3)
+  assert((p + 3) -! p == 3)
+  assert((r + 5) -% r == 5)
+  assert((r + 5) -! r == 5)
+
+test:
+  specl.assert(type_of(RawPtr.null - RawPtr.null) == ISize)
+  specl.assert(type_of(Ptr(UInt(32)).null - PtrMut(UInt(32)).null) == ISize)
+
+test:
+  // A difference of exactly `ISize.min_value` fits. (Like the overflow tests
+  // in `pointer_hosted.rhm`, this relies on the buffer's address being below
+  // 2^63.)
+  let r :: RawPtr = make_buffer(1).ptr
+  let min :: ISize = ISize.min_value
+  let hi = r +% min
+  assert(r - hi == min)
+  assert(hi -% r == min)
+
+test:
+  // A wrapping typed difference truncates.
+  let r :: RawPtr = make_buffer(2).ptr
+  let p = Ptr(Tuple(UInt(8), UInt(8), UInt(8))).from_raw(r)
+  let q = Ptr(Tuple(UInt(8), UInt(8), UInt(8))).from_raw(r + 4)
+  assert(q -% p == 1)
+  assert(p -% q == -1)
+
+//==============================================================================
+// Raw slices
+
+test:
+  // Any typed slice coerces to a `RawSlice` measured in bytes.
+  let s = make_buffer(5)
+  let raw :: RawSlice = s
+  let raw_ro :: RawSlice = (s :: Slice(UInt(32)))
+  assert(raw.len == 20)
+  assert(raw.ptr.load(UInt(32)) == 0)
+  assert(raw_ro.len == 20)
+
+//==============================================================================
+// The `suppress` policy
+
+test:
+  ~when ub.suppressed
+  // Misaligned accesses are allowed, because they're performed with an
+  // alignment of 1.
+  let r :: RawPtr = SliceMut.new(8, 0 :: UInt(8)).ptr
+  (r + 1).store(0x01020304 :: UInt(32))
+  let p = PtrMut(UInt(32)).from_raw(r + 1)
+  let q = Ptr(UInt(32)){r + 3}
+  assert((r + 1).load(UInt(32)) == 0x01020304)
+  assert(p[] == 0x01020304)
+  assert(q[] == 0x0102)
+
+test:
+  ~when ub.suppressed
+  let r :: RawPtr = SliceMut.new(8, 0 :: UInt(8)).ptr
+  let p = PtrMut(UInt(32)).from_raw(r + 2)
+  p[] := 0x01020304
+  assert((r + 2).load(UInt(32)) == 0x01020304)
+
+test:
+  ~when ub.suppressed
+  // Overflowing pointer arithmetic wraps.
+  let p :: Ptr(UInt(32)) = make_buffer(1).ptr
+  let r :: RawPtr = p
+  let min :: ISize = ISize.min_value
+  let max :: USize = USize.max_value
+  let quarter :: USize = 2**62
+  assert((r + min) + min == r)
+  assert((r - min) - min == r)
+  assert((r + max) + 1 == r)
+  assert(p + quarter == p)
+  assert(p - quarter == p)
+
+test:
+  ~when ub.suppressed
+  let r :: RawPtr = make_buffer(1).ptr
+  let min :: ISize = ISize.min_value
+  assert((r +% min) - r == min)
+
+test:
+  ~when ub.suppressed
+  // A typed difference that isn't a whole number of elements truncates.
+  let r :: RawPtr = make_buffer(2).ptr
+  let p = Ptr(Tuple(UInt(8), UInt(8), UInt(8))).from_raw(r)
+  assert(Ptr(Tuple(UInt(8), UInt(8), UInt(8))).from_raw(r + 1) - p == 0)
+  assert(Ptr(Tuple(UInt(8), UInt(8), UInt(8))).from_raw(r + 4) - p == 1)

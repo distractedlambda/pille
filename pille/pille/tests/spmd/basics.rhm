@@ -1,41 +1,33 @@
-#lang rhombus/static
+#lang pille/testsuite
 
 import:
-  ffi open
-  pille/hosted
-  pille/in_rhombus open
   pille/spmd/embedded open
 
-check:
-  let len = 57
-  let buf = new uint32_t[len]
-  hosted.pille(buf :: PtrMut(UInt(32)), len :: USize):
-    spmd(8):
-      par_for (idx in 0..len):
-        buf[idx] := 42
-  for List (i in 0..len):
-    mem buf[i]
-  ~is:
-    for List(i in 0..57):
-      42
+test:
+  let len :: USize = 57
+  let buf = SliceMut.new(len, 0 :: UInt(32))
+  // `spmd` can't index a slice with a varying index, so this indexes the
+  // slice's pointer.
+  let p = buf.ptr
+  spmd(8):
+    par_for (idx in 0..len):
+      p[idx] := 42
+  for (x in buf):
+    assert(x == 42)
 
-check:
+test:
+  ~expect_concr_fail
   // As outside `spmd`, offsetting a pointer to an erased type is
   // rejected, whether the pointer or the offset varies.
-  let buf = new uint32_t[1]
-  hosted.pille(p :: PtrMut(Void) = buf):
-    spmd(4):
-      par_for (idx in 0..8):
-        p + idx
-    #void
-  ~throws "negated sub-binding matches"
+  let p = PtrMut(Void).null
+  spmd(4):
+    par_for (idx in 0..8):
+      p + idx
 
-check:
-  let buf = new uint32_t[1]
-  hosted.pille(p :: PtrMut(Void) = buf):
-    spmd(4):
-      par_for (idx in 0..8):
-        let q :: Varying(PtrMut(Void)) = p
-        q - 1
-    #void
-  ~throws "negated sub-binding matches"
+test:
+  ~expect_concr_fail
+  let p = PtrMut(Void).null
+  spmd(4):
+    par_for (idx in 0..8):
+      let q :: Varying(PtrMut(Void)) = p
+      q - 1

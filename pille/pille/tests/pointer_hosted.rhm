@@ -6,13 +6,9 @@ import:
   pille/hosted
   pille/in_rhombus open
 
-pille.fun set_and_peek(inout x :: UInt(32), p :: PtrMut(UInt(32))) :: UInt(32):
-  x := 77
-  // The caller's memory isn't updated until the call returns.
-  p[]
-
-pille.fun bump(inout x :: UInt(32)) :: Void:
-  x := x + 1
+// See also `pointer.rhm`, which tests the rest. These checks look at panic
+// messages and at why concretization fails, which a testsuite can't, or pass
+// pointers and slices between Pille and Rhombus.
 
 // This isn't a slice, so it shouldn't be interoperable, even though it
 // has the same fields as one.
@@ -29,66 +25,8 @@ fun make_buffer(len :: Nat) :~ ptr_t:
     mem buf[i] := i * 10
   buf
 
-fun read_buffer(buf :: ptr_t, len :: Nat) :~ List:
-  for List (i in 0..len):
-    mem (cast (uint32_t*) buf)[i]
-
 //==============================================================================
 // Typed pointers
-
-check:
-  let buf = make_buffer(4)
-  hosted.pille(p :: Ptr(UInt(32)) = buf):
-    [p[], p[0], p[3]]
-  ~is [0, 0, 30]
-
-check:
-  let buf = make_buffer(4)
-  hosted.pille(p :: PtrMut(UInt(32)) = buf):
-    p[] := 7
-    p[2] := 9
-    #void
-  read_buffer(buf, 4)
-  ~is [7, 10, 9, 30]
-
-check:
-  // Offsets are scaled by the element's stride, and can have any
-  // integer type.
-  let buf = make_buffer(4)
-  hosted.pille(p :: Ptr(UInt(32)) = buf):
-    let i :: Int(8) = 1
-    let u :: UInt(64) = 2
-    [(p + 3)[],
-     (p + i)[],
-     (p + u)[],
-     ((p + 3) - 1)[],
-     ((p + 3) - i)[],
-     (p + 3)[-2]]
-  ~is [30, 10, 20, 20, 20, 10]
-
-check:
-  let buf = new uint16_t[3]
-  mem buf[0] := 1
-  mem buf[1] := 2
-  mem buf[2] := 3
-  hosted.pille(p :: Ptr(UInt(16)) = buf):
-    (p + 2)[]
-  ~is 3
-
-check:
-  let buf = make_buffer(4)
-  hosted.pille(p :: Ptr(UInt(32)) = buf):
-    let q = p + 1
-    [p < q, p <= q, q > p, q >= p, p == p, p != q, p == q, q < p]
-  ~is [#true, #true, #true, #true, #true, #true, #false, #false]
-
-check:
-  // A `PtrMut` coerces to a `Ptr`, but not the other way around.
-  let buf = make_buffer(4)
-  hosted.pille(p :: PtrMut(UInt(32)) = buf):
-    let q :: Ptr(UInt(32)) = p
-    q[1]
-  ~is 10
 
 check:
   let buf = make_buffer(4)
@@ -97,34 +35,10 @@ check:
   ~throws "incompatible types"
 
 check:
-  // Typed pointers coerce to `RawPtr`.
-  let buf = make_buffer(4)
-  hosted.pille(p :: Ptr(UInt(32)) = buf, m :: PtrMut(UInt(32)) = buf):
-    let r :: RawPtr = p + 1
-    [r.load(UInt(32)),
-     ((m + 2) :: RawPtr).load(UInt(32)),
-     NotASlice{p + 3, 1}.ptr.load(UInt(32))]
-  ~is [10, 20, 30]
-
-check:
   let buf = make_buffer(4)
   hosted.pille(r :: RawPtr = buf):
     r :: Ptr(UInt(32))
   ~throws "incompatible types"
-
-check:
-  // A typed pointer and a `RawPtr` unify to `RawPtr`, so a difference
-  // between them is in bytes.
-  let buf = make_buffer(4)
-  hosted.pille(p :: Ptr(UInt(32)) = buf,
-               m :: PtrMut(UInt(32)) = buf,
-               r :: RawPtr = buf,
-               c :: Boolean = #false):
-    specl.assert(type_of(if c | p | r) == RawPtr)
-    specl.assert(type_of(if c | r | m) == RawPtr)
-    [p == r, p + 1 == r, r < m + 1, (p + 2) - r, r - (m + 1),
-     (if c | p + 1 | r + 8).load(UInt(32))]
-  ~is [#true, #false, #true, 8, -4, 20]
 
 check:
   let buf = make_buffer(4)
@@ -134,33 +48,6 @@ check:
 
 //==============================================================================
 // Raw pointers
-
-check:
-  let buf = make_buffer(4)
-  hosted.pille(p :: RawPtr = buf):
-    [p.load(UInt(32)),
-     (p + 4).load(UInt(32)),
-     (p + 12).load(UInt(32)),
-     ((p + 12) - 4).load(UInt(32))]
-  ~is [0, 10, 30, 20]
-
-check:
-  let buf = make_buffer(2)
-  hosted.pille(p :: RawPtr = buf):
-    (p + 4).store(99 :: UInt(32))
-    #void
-  read_buffer(buf, 2)
-  ~is [0, 99]
-
-check:
-  // An explicit alignment allows unaligned access.
-  let buf = new uint8_t[8]
-  for (i in 0..8):
-    mem buf[i] := 0
-  hosted.pille(p :: RawPtr = buf):
-    (p + 1).store(0x01020304 :: UInt(32), 1)
-    (p + 1).load(UInt(32), 1)
-  ~is 0x01020304
 
 check:
   // An alignment must be a positive power of two.
@@ -190,30 +77,9 @@ check:
 check:
   let buf = make_buffer(4)
   hosted.pille(p :: RawPtr = buf):
-    let q = p + 8
-    [p < q, p <= q, q > p, q >= p, p == p, p != q, p == q]
-  ~is [#true, #true, #true, #true, #true, #true, #false]
-
-check:
-  let buf = make_buffer(4)
-  hosted.pille(p :: RawPtr = buf):
-    PtrMut(UInt(32)).from_raw(p + 8)[]
-  ~is 20
-
-check:
-  let buf = make_buffer(4)
-  hosted.pille(p :: RawPtr = buf):
     PtrMut(UInt(32)).from_raw(p + 2)
     #void
   ~throws "misaligned pointer"
-
-check:
-  let buf = make_buffer(4)
-  hosted.pille(p :: PtrMut(UInt(32)) = buf):
-    var q = p
-    q.raw := p.raw + 4
-    [q[], (q.raw == (p + 1).raw)]
-  ~is [10, #true]
 
 check:
   let buf = make_buffer(4)
@@ -249,16 +115,6 @@ check:
   ~throws "misaligned pointer"
 
 check:
-  // Assigned values are coerced to the element type before being stored.
-  let buf = new uint32_t[1]
-  mem buf[0] := 0xFFFFFFFF
-  hosted.pille(p :: PtrMut(UInt(32)) = buf):
-    p[] := (22 :: UInt(8))
-    #void
-  read_buffer(buf, 1)
-  ~is [22]
-
-check:
   // Raw pointers can be passed back to Rhombus.
   let buf = make_buffer(4)
   let p :~ ptr_t:
@@ -283,22 +139,6 @@ check:
 check:
   let buf = make_buffer(5)
   hosted.pille(s :: Slice(UInt(32)) = [buf, 5]):
-    [s.len, s[0], s[4]]
-  ~is [5, 0, 40]
-
-check:
-  let buf = make_buffer(5)
-  hosted.pille(s :: SliceMut(UInt(32)) = [buf, 5]):
-    s[1] := 11
-    // Assigned values are coerced to the element type.
-    s[2] := (22 :: UInt(8))
-    #void
-  read_buffer(buf, 5)
-  ~is [0, 11, 22, 30, 40]
-
-check:
-  let buf = make_buffer(5)
-  hosted.pille(s :: Slice(UInt(32)) = [buf, 5]):
     let i :: USize = 5
     s[i]
   ~throws "slice index out of bounds"
@@ -308,40 +148,6 @@ check:
   hosted.pille(s :: Slice(UInt(32)) = [buf, 5]):
     s[-1]
   ~throws "negative slice index"
-
-check:
-  let buf = make_buffer(5)
-  hosted.pille(s :: Slice(UInt(32)) = [buf, 5]):
-    var sum :: UInt(32) = 0
-    for (x in s):
-      sum := sum + x
-    sum
-  ~is 100
-
-check:
-  let buf = make_buffer(5)
-  hosted.pille(s :: Slice(UInt(32)) = [buf, 5]):
-    var sum :: USize = 0
-    for (i in s.indices):
-      sum := sum + i
-    sum
-  ~is 10
-
-check:
-  let buf = make_buffer(5)
-  hosted.pille(s :: Slice(UInt(32)) = [buf, 5]):
-    let mid = s[1..4]
-    let tail = s[2..]
-    let head = s[..2]
-    let all = s[..]
-    [mid.len, mid[0], mid[2],
-     tail.len, tail[0],
-     head.len, head[1],
-     all.len, all[4]]
-  ~is [3, 10, 30,
-       3, 20,
-       2, 10,
-       5, 40]
 
 check:
   let buf = make_buffer(5)
@@ -380,54 +186,11 @@ check:
 check:
   let buf = make_buffer(5)
   hosted.pille(s :: Slice(UInt(32)) = [buf, 5]):
-    let five :: USize = 5
-    [s[five..five].len, s[five..].len, s[..five].len, s[2..2].len]
-  ~is [0, 0, 5, 0]
-
-check:
-  let buf = make_buffer(5)
-  hosted.pille(s :: SliceMut(UInt(32)) = [buf, 5]):
-    let ro :: Slice(UInt(32)) = s
-    [ro.len, ro[3]]
-  ~is [5, 30]
-
-check:
-  let buf = make_buffer(5)
-  hosted.pille(s :: Slice(UInt(32)) = [buf, 5]):
     s :: SliceMut(UInt(32))
   ~throws "incompatible types"
 
-check:
-  hosted.pille:
-    specl.assert(Slice(Int(8)).Ptr == Ptr(Int(8)))
-    specl.assert(SliceMut(Int(8)).Ptr == PtrMut(Int(8)))
-    specl.assert(RawSlice.Ptr == RawPtr)
-    specl.assert(Slice(Int(8)) matches SliceOf(Int(_)))
-    specl.assert(SliceMut(Int(8)) matches SliceOf(Int(8)))
-    specl.assert(!(RawSlice matches SliceOf(_)))
-    specl.assert(RawSlice matches AnySlice)
-    specl.assert(Ptr(Int(8)) matches PtrTo(Int(8)))
-    specl.assert(PtrMut(Int(8)) matches PtrTo(_))
-    specl.assert(!(RawPtr matches PtrTo(_)))
-    #void
-  ~is #void
-
 //==============================================================================
 // Erased types
-
-check:
-  hosted.pille:
-    specl.assert(Void matches Erased)
-    specl.assert(Never matches Erased)
-    specl.assert(Specl(5) matches Erased)
-    specl.assert(Tuple() matches Erased)
-    specl.assert(UInt(8) matches !Erased)
-    specl.assert(Tuple(UInt(8), Void) matches !Erased)
-    specl.assert(Ptr(Void) matches !Erased)
-    specl.assert(Ptr(Void) matches PtrTo(Void))
-    specl.assert(PtrMut(Specl(5)) matches PtrTo(_))
-    #void
-  ~is #void
 
 check:
   // A literal has an erased `Specl` type, so storing one through a raw
@@ -450,16 +213,7 @@ check:
   ~throws "no applicable overload"
 
 check:
-  // Pointers to erased types can be formed, converted, and compared...
-  let buf = make_buffer(1)
-  hosted.pille(p :: RawPtr = buf):
-    let q = Ptr(Void).from_raw(p)
-    let m = PtrMut(Never).from_raw(p)
-    [q.raw == p, (m :: RawPtr) == p, q == Ptr(Void).from_raw(p), q.is_null]
-  ~is [#true, #true, #true, #false]
-
-check:
-  // ...and passed to and from Rhombus...
+  // Pointers to erased types can be passed to and from Rhombus...
   let buf = make_buffer(4)
   let p :~ ptr_t:
     hosted.pille(p :: Ptr(Void) = buf):
@@ -526,41 +280,6 @@ check:
   ~throws "negated sub-binding matches"
 
 //==============================================================================
-// `inout` arguments use call-by-value-result
-
-check:
-  let buf = make_buffer(1)
-  let peeked:
-    hosted.pille(p :: PtrMut(UInt(32)) = buf):
-      set_and_peek(p[0], p)
-  [peeked, mem (cast (uint32_t*) buf)[0]]
-  ~is [0, 77]
-
-check:
-  // The coordinate subexpressions of an `inout` argument are evaluated
-  // only once, even though the argument is both read and written.
-  let buf = make_buffer(3)
-  let evaluations:
-    hosted.pille(p :: PtrMut(UInt(32)) = buf):
-      var count :: UInt(32) = 0
-      bump(p[block:
-               count := count + 1
-               count])
-      count
-  [evaluations, read_buffer(buf, 3)]
-  ~is [1, [0, 11, 20]]
-
-//==============================================================================
-// Unsigned pointer offsets
-
-check:
-  let buf = make_buffer(4)
-  hosted.pille(p :: Ptr(UInt(32)) = buf, r :: RawPtr = buf):
-    let u :: UInt(64) = 2
-    [((p + 3) - u)[], ((r + 10) - u).load(UInt(32))]
-  ~is [10, 20]
-
-//==============================================================================
 // Pointer arithmetic overflow
 //
 // These rely on buffers having addresses below 2^63, as user-space
@@ -604,57 +323,7 @@ check:
   ~throws "integer overflow or underflow"
 
 //==============================================================================
-// Wrapping and unchecked arithmetic
-
-check:
-  let buf = make_buffer(4)
-  hosted.pille(p :: Ptr(UInt(32)) = buf):
-    let i :: Int(8) = 1
-    let u :: UInt(64) = 2
-    [(p +! 3)[], (p +! i)[], (p +! u)[],
-     ((p +! 3) -! 1)[], ((p +! 3) -! i)[], ((p +! 3) -! u)[],
-     (p +% 3)[], (p +% i)[], (p +% u)[],
-     ((p +% 3) -% 1)[], ((p +% 3) -% i)[], ((p +% 3) -% u)[]]
-  ~is [30, 10, 20, 20, 20, 10,
-       30, 10, 20, 20, 20, 10]
-
-check:
-  let buf = make_buffer(4)
-  hosted.pille(r :: RawPtr = buf):
-    let i :: Int(8) = 4
-    let u :: UInt(64) = 8
-    [(r +! 12).load(UInt(32)), (r +! i).load(UInt(32)), (r +! u).load(UInt(32)),
-     ((r +! 12) -! 4).load(UInt(32)), ((r +! 12) -! i).load(UInt(32)),
-     ((r +! 12) -! u).load(UInt(32)),
-     (r +% 12).load(UInt(32)), (r +% i).load(UInt(32)), (r +% u).load(UInt(32)),
-     ((r +% 12) -% 4).load(UInt(32)), ((r +% 12) -% i).load(UInt(32)),
-     ((r +% 12) -% u).load(UInt(32))]
-  ~is [30, 10, 20, 20, 20, 10,
-       30, 10, 20, 20, 20, 10]
-
-check:
-  // Wrapping arithmetic never panics, and wraps around the address space.
-  let buf = make_buffer(1)
-  hosted.pille(p :: Ptr(UInt(32)) = buf, r :: RawPtr = buf):
-    let min :: ISize = ISize.min_value
-    let quarter :: USize = 2**62
-    [(r +% min) +% min == r,
-     (r -% min) -% min == r,
-     (r +% USize.max_value) +% 1 == r,
-     p +% quarter == p,
-     p -% quarter == p,
-     p +% 2**62 == p,
-     p -% 2**62 == p]
-  ~is [#true, #true, #true, #true, #true, #true, #true]
-
-//==============================================================================
 // Null pointers (see also `null_pointer.rhm`)
-
-check:
-  let buf = make_buffer(1)
-  hosted.pille(p :: Ptr(UInt(32)) = buf, r :: RawPtr = buf):
-    [p.is_null, r.is_null, (r +% 4).is_null]
-  ~is [#false, #false, #false]
 
 check:
   // Null pointers survive a round trip through Rhombus.
@@ -690,21 +359,6 @@ check:
 // Pointer differences
 
 check:
-  let buf = make_buffer(4)
-  hosted.pille(p :: Ptr(UInt(32)) = buf, m :: PtrMut(UInt(32)) = buf, r :: RawPtr = buf):
-    [(p + 3) - p, p - (p + 3), (m + 2) - p, p - (m + 2),
-     (r + 12) - r, r - (r + 12),
-     (p + 3) -% p, (p + 3) -! p, (r + 5) -% r, (r + 5) -! r]
-  ~is [3, -3, 2, -2, 12, -12, 3, 3, 5, 5]
-
-check:
-  hosted.pille:
-    specl.assert(type_of(RawPtr.null - RawPtr.null) == ISize)
-    specl.assert(type_of(Ptr(UInt(32)).null - PtrMut(UInt(32)).null) == ISize)
-    #void
-  ~is #void
-
-check:
   // A difference must fit in an `ISize`. (Like the overflow tests above, this
   // relies on the buffer's address being below 2^63.)
   let buf = make_buffer(1)
@@ -712,14 +366,6 @@ check:
     let min :: ISize = ISize.min_value
     (r +% min) - r
   ~throws "pointer difference overflow"
-
-check:
-  let buf = make_buffer(1)
-  hosted.pille(r :: RawPtr = buf):
-    let min :: ISize = ISize.min_value
-    let hi = r +% min
-    [r - hi, hi -% r]
-  ~is [-9223372036854775808, -9223372036854775808]
 
 check:
   // A typed difference must be a whole number of elements.
@@ -730,15 +376,6 @@ check:
     let q = Ptr(Tuple(UInt(8), UInt(8), UInt(8))).from_raw(r + 1)
     q - p
   ~throws "pointer difference is not a multiple of the element stride"
-
-check:
-  // A wrapping typed difference truncates instead.
-  let buf = make_buffer(2)
-  hosted.pille(r :: RawPtr = buf):
-    let p = Ptr(Tuple(UInt(8), UInt(8), UInt(8))).from_raw(r)
-    let q = Ptr(Tuple(UInt(8), UInt(8), UInt(8))).from_raw(r + 4)
-    [q -% p, p -% q]
-  ~is [1, -1]
 
 //==============================================================================
 // Returning typed pointers and slices to Rhombus
@@ -759,18 +396,6 @@ check:
       s[2..]
   [mem (cast (uint32_t*) p)[0], len]
   ~is [20, 3]
-
-//==============================================================================
-// Raw slices
-
-check:
-  // Any typed slice coerces to a `RawSlice` measured in bytes.
-  let buf = make_buffer(5)
-  hosted.pille(s :: SliceMut(UInt(32)) = [buf, 5]):
-    let raw :: RawSlice = s
-    let raw_ro :: RawSlice = (s :: Slice(UInt(32)))
-    [raw.len, raw.ptr.load(UInt(32)), raw_ro.len]
-  ~is [20, 0, 20]
 
 check:
   let buf = make_buffer(5)
@@ -832,107 +457,6 @@ check:
     s[lo..3]
     #void
   ~throws "slice subrange out of bounds"
-
-check:
-  let buf = make_buffer(5)
-  hosted.pille(s :: Slice(UInt(32)) = [buf, 5]):
-    let mid = s[1..4]
-    [mid.len, mid[0], mid[2], s[3..].len, s[..2].len]
-  ~is [3, 10, 30, 2, 2]
-
-check:
-  // Misaligned accesses are allowed, because they're performed with an
-  // alignment of 1.
-  let buf = new uint8_t[8]
-  for (i in 0..8):
-    mem buf[i] := 0
-  hosted.pille(r :: RawPtr = buf):
-    (r + 1).store(0x01020304 :: UInt(32))
-    let p = PtrMut(UInt(32)).from_raw(r + 1)
-    let q = Ptr(UInt(32)){r + 3}
-    [(r + 1).load(UInt(32)), p[], q[]]
-  ~is [0x01020304, 0x01020304, 0x0102]
-
-check:
-  let buf = new uint8_t[8]
-  for (i in 0..8):
-    mem buf[i] := 0
-  hosted.pille(r :: RawPtr = buf):
-    let p = PtrMut(UInt(32)).from_raw(r + 2)
-    p[] := 0x01020304
-    (r + 2).load(UInt(32))
-  ~is 0x01020304
-
-check:
-  // Overflowing pointer arithmetic wraps. (Like the overflow tests above,
-  // this relies on the buffer's address being below 2^63.)
-  let buf = make_buffer(1)
-  hosted.pille(p :: Ptr(UInt(32)) = buf, r :: RawPtr = buf):
-    let min :: ISize = ISize.min_value
-    let max :: USize = USize.max_value
-    let quarter :: USize = 2**62
-    [(r + min) + min == r,
-     (r - min) - min == r,
-     (r + max) + 1 == r,
-     p + quarter == p,
-     p - quarter == p]
-  ~is [#true, #true, #true, #true, #true]
-
-check:
-  let buf = make_buffer(1)
-  hosted.pille(r :: RawPtr = buf):
-    let min :: ISize = ISize.min_value
-    (r +% min) - r
-  ~is -9223372036854775808
-
-check:
-  // A typed difference that isn't a whole number of elements truncates.
-  let buf = make_buffer(2)
-  hosted.pille(r :: RawPtr = buf):
-    let p = Ptr(Tuple(UInt(8), UInt(8), UInt(8))).from_raw(r)
-    [Ptr(Tuple(UInt(8), UInt(8), UInt(8))).from_raw(r + 1) - p,
-     Ptr(Tuple(UInt(8), UInt(8), UInt(8))).from_raw(r + 4) - p]
-  ~is [0, 1]
-
-//==============================================================================
-// The `allow` policy
-//
-// These tests only exercise code generation, since any undefined behavior
-// they could check for would be real undefined behavior.
-
-hosted.configure_jit(~ub_policy: #'allow)
-
-check:
-  let buf = make_buffer(4)
-  hosted.pille(p :: PtrMut(UInt(32)) = buf, r :: RawPtr = buf):
-    let i :: Int(8) = 1
-    let u :: UInt(64) = 2
-    p[3] := 33
-    (r + 4).store(11 :: UInt(32))
-    [p[], (p + i)[], (p + u)[], ((p + 3) - i)[], ((p + 3) - u)[], (p + 3)[-1],
-     (r + 12).load(UInt(32)), ((r + 12) - 4).load(UInt(32)),
-     (p + 3) - p, (r + 12) - r, (p +! 3) -! p, (r +% 12) -% r]
-  ~is [0, 11, 20, 20, 11, 20,
-       33, 20,
-       3, 12, 3, 12]
-
-check:
-  // Wrapping arithmetic is still defined.
-  let buf = make_buffer(1)
-  hosted.pille(p :: Ptr(UInt(32)) = buf, r :: RawPtr = buf):
-    let min :: ISize = ISize.min_value
-    [(r +% min) +% min == r, p +% 2**62 == p, (RawPtr.null +% 8) -% 8 == RawPtr.null]
-  ~is [#true, #true, #true]
-
-check:
-  let buf = make_buffer(5)
-  hosted.pille(s :: Slice(UInt(32)) = [buf, 5]):
-    let mid = s[1..4]
-    var sum :: UInt(32) = 0
-    for (x in mid):
-      sum := sum + x
-    [mid.len, sum, s[3..].len, s[..2].len, s[4]]
-  ~is [3, 60, 2, 2, 40]
 
 //==============================================================================
 hosted.configure_jit()
