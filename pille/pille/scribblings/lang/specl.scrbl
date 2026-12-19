@@ -308,6 +308,11 @@
 ){}
 
 @doc(
+  specl_expr.macro '! $specl_expr'
+  operator_order: ~order: logical_negation
+){}
+
+@doc(
   specl_expr.macro 'any($specl_expr, ...)'
   specl_expr.macro 'all($specl_expr, ...)'
 ){}

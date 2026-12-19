@@ -95,6 +95,16 @@ fun make_disjunction(lhs_pred, rhs_pred):
     lhs_pred(target) || rhs_pred(target)
 
 //==============================================================================
+export specl_annot.macro '! $rhs':
+  ~order: logical_negation
+  let rhs_pred = specl_annot_meta.unpack_rhombus_predicate(rhs)
+  specl_annot_meta.pack_rhombus_predicate('make_negation($rhs_pred)')
+
+fun make_negation(rhs_pred):
+  fun(target):
+    !rhs_pred(target)
+
+//==============================================================================
 export specl_annot.macro 'matching($(pat :: specl_bind_meta.Parsed))':
   specl_annot_meta.pack_rhombus_predicate(
     'fun(target):
