@@ -70,9 +70,13 @@ test:
 - A testsuite can't look at a panic's message, at why concretization failed
   (`~expect_concr_fail` passes on any failure, a typo included), or at values
   on the Rhombus side. Use a plain Rhombus test file for that. A feature tested
-  both ways gets a pair of files: `alloc.rhm` and `pointer.rhm` are
-  testsuites, and `alloc_hosted.rhm` and `pointer_hosted.rhm` hold the checks
-  that need Rhombus.
+  both ways gets a pair of files: `alloc.rhm`, `pointer.rhm`, and `simd.rhm`
+  are testsuites, and `alloc_hosted.rhm`, `pointer_hosted.rhm`, and
+  `simd_hosted.rhm` hold the checks that need Rhombus.
+- A testsuite also can't see a `Simd`'s lanes except through reductions and
+  comparisons. A `Simd` crosses to Rhombus as a list, both as a
+  `hosted.pille` argument (`v :: Simd(UInt(8), 4) = [1, 2, 3, 4]`) and as a
+  result, so `simd_hosted.rhm` checks lanewise results with `~is [...]`.
 
 ## Plain Rhombus test files
 

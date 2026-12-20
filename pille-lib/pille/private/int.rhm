@@ -311,53 +311,88 @@ fun div_is_safe(lhs :: α, rhs :: α):
 // `Integral` type. A `Specl` `rhs` that the shift can't accept is rejected
 // during concretization.
 //
+// Shifts of `Simd`s are lanewise. The methods with a scalar or `Specl` `rhs`
+// take a `Simd` `lhs` too, and shift every lane by the same amount, since
+// `cast_exact_unchecked` and `cast_wrap` broadcast a scalar to a `Simd` type.
+// Separate methods take a `Simd` `rhs` with as many lanes as the `lhs`, and
+// broadcast a scalar `lhs` to a `Simd` `rhs`'s lanes (keeping its type as the
+// result's element type).
+//
 // Unchecked shifts convert the `rhs` to `α` with `cast_exact_unchecked`, which
 // never checks anything. An amount outside of `0..w` makes either the
 // conversion or the shift produce poison.
-method (lhs :: (Int(w) || UInt(w)) as α).$shl_unchecked(rhs :: BinaryInteger) :: α:
+method (lhs :: (Int(w) || UInt(w) || Simd(Int(w) || UInt(w), _)) as α)
+  .$shl_unchecked(rhs :: BinaryInteger) :: α:
   prim.shl(lhs, α.cast_exact_unchecked(rhs))
 
-method (lhs :: (Int(w) || UInt(w)) as α).$shl_unchecked(specl rhs :: int) :: α:
+method (lhs :: (Int(w) || UInt(w) || Simd(Int(w) || UInt(w), _)) as α)
+  .$shl_unchecked(specl rhs :: int) :: α:
   specl.assert(rhs ≥ 0 && rhs < w)
   prim.shl(lhs, rhs :: α)
 
-method (lhs :: Int(w) as α).$shr_unchecked(rhs :: BinaryInteger) :: α:
+method (lhs :: Simd(Int(w) || UInt(w), n) as α).$shl_unchecked(rhs :: Simd(BinaryInteger, n)) :: α:
+  prim.shl(lhs, α.cast_exact_unchecked(rhs))
+
+method (lhs :: (Int(w) || Simd(Int(w), _)) as α).$shr_unchecked(rhs :: BinaryInteger) :: α:
   prim.ashr(lhs, α.cast_exact_unchecked(rhs))
 
-method (lhs :: Int(w) as α).$shr_unchecked(specl rhs :: int) :: α:
+method (lhs :: (Int(w) || Simd(Int(w), _)) as α).$shr_unchecked(specl rhs :: int) :: α:
   specl.assert(rhs ≥ 0 && rhs < w)
   prim.ashr(lhs, rhs :: α)
 
-method (lhs :: UInt(w) as α).$shr_unchecked(rhs :: BinaryInteger) :: α:
+method (lhs :: Simd(Int(w), n) as α).$shr_unchecked(rhs :: Simd(BinaryInteger, n)) :: α:
+  prim.ashr(lhs, α.cast_exact_unchecked(rhs))
+
+method (lhs :: (UInt(w) || Simd(UInt(w), _)) as α).$shr_unchecked(rhs :: BinaryInteger) :: α:
   prim.lshr(lhs, α.cast_exact_unchecked(rhs))
 
-method (lhs :: UInt(w) as α).$shr_unchecked(specl rhs :: int) :: α:
+method (lhs :: (UInt(w) || Simd(UInt(w), _)) as α).$shr_unchecked(specl rhs :: int) :: α:
   specl.assert(rhs ≥ 0 && rhs < w)
   prim.lshr(lhs, rhs :: α)
+
+method (lhs :: Simd(UInt(w), n) as α).$shr_unchecked(rhs :: Simd(BinaryInteger, n)) :: α:
+  prim.lshr(lhs, α.cast_exact_unchecked(rhs))
 
 //==============================================================================
 // Wrapping shifts shift by the unsigned interpretation of the `rhs`, modulo
 // `w`. A `Specl` `rhs` has no unsigned interpretation when it's negative, so
 // it must not be.
-method (lhs :: (Int(w) || UInt(w)) as α).$shl_wrap(rhs :: BinaryInteger) :: α:
+method (lhs :: (Int(w) || UInt(w) || Simd(Int(w) || UInt(w), _)) as α)
+  .$shl_wrap(rhs :: BinaryInteger) :: α:
   lhs <<! wrapped_shift_amount(lhs, rhs)
 
-method (lhs :: (Int(w) || UInt(w)) as α).$shl_wrap(specl rhs :: int) :: α:
+method (lhs :: (Int(w) || UInt(w) || Simd(Int(w) || UInt(w), _)) as α)
+  .$shl_wrap(specl rhs :: int) :: α:
   specl.assert(rhs ≥ 0)
   lhs <<! (rhs % w)
 
-method (lhs :: (Int(w) || UInt(w)) as α).$shr_wrap(rhs :: BinaryInteger) :: α:
+method (lhs :: Simd(Int(w) || UInt(w), n) as α).$shl_wrap(rhs :: Simd(BinaryInteger, n)) :: α:
+  lhs <<! wrapped_shift_amount(lhs, rhs)
+
+method (lhs :: (Int(w) || UInt(w) || Simd(Int(w) || UInt(w), _)) as α)
+  .$shr_wrap(rhs :: BinaryInteger) :: α:
   lhs >>! wrapped_shift_amount(lhs, rhs)
 
-method (lhs :: (Int(w) || UInt(w)) as α).$shr_wrap(specl rhs :: int) :: α:
+method (lhs :: (Int(w) || UInt(w) || Simd(Int(w) || UInt(w), _)) as α)
+  .$shr_wrap(specl rhs :: int) :: α:
   specl.assert(rhs ≥ 0)
   lhs >>! (rhs % w)
+
+method (lhs :: Simd(Int(w) || UInt(w), n) as α).$shr_wrap(rhs :: Simd(BinaryInteger, n)) :: α:
+  lhs >>! wrapped_shift_amount(lhs, rhs)
 
 // The modulus is a mask when `w` is a power of two, and nothing at all when
 // `w` exceeds every value of the `rhs`'s type. Either way, the amount is
 // below `w`, and so fits in `α`.
-fun wrapped_shift_amount(lhs :: (Int(w) || UInt(w)) as α, rhs :: (Int(ws) || UInt(ws))) :: α:
-  let amount = UInt(ws).cast_wrap(rhs)
+fun wrapped_shift_amount(
+  lhs :: (Int(w) || UInt(w) || Simd(Int(w) || UInt(w), _)) as α,
+  rhs :: (Int(ws) || UInt(ws) || Simd(Int(ws) || UInt(ws), _)) as β,
+) :: α:
+  let amount = specl.match β
+  | Simd(_, n):
+      Simd(UInt(ws), n).cast_wrap(rhs)
+  | _:
+      UInt(ws).cast_wrap(rhs)
   α.cast_exact_unchecked(
     cond
     | 2**ws ≤ w:
@@ -368,7 +403,8 @@ fun wrapped_shift_amount(lhs :: (Int(w) || UInt(w)) as α, rhs :: (Int(ws) || UI
         amount %! w)
 
 //==============================================================================
-method (lhs :: (Int(w) || UInt(w)) as α).$shl(rhs :: BinaryInteger) :: α:
+method (lhs :: (Int(w) || UInt(w) || Simd(Int(w) || UInt(w), _)) as α)
+  .$shl(rhs :: BinaryInteger) :: α:
   cond
   | ub.allowed:
       lhs <<! rhs
@@ -378,10 +414,22 @@ method (lhs :: (Int(w) || UInt(w)) as α).$shl(rhs :: BinaryInteger) :: α:
       unless rhs in 0..w | panic("shift amount out of range")
       lhs <<! rhs
 
-method (lhs :: (Int(w) || UInt(w)) as α).$shl(specl rhs :: int) :: α:
+method (lhs :: (Int(w) || UInt(w) || Simd(Int(w) || UInt(w), _)) as α)
+  .$shl(specl rhs :: int) :: α:
   lhs <<! rhs
 
-method (lhs :: (Int(w) || UInt(w)) as α).$shr(rhs :: BinaryInteger) :: α:
+method (lhs :: Simd(Int(w) || UInt(w), n) as α).$shl(rhs :: Simd(BinaryInteger, n)) :: α:
+  cond
+  | ub.allowed:
+      lhs <<! rhs
+  | ub.suppressed:
+      lhs <<% rhs
+  | ub.checked:
+      unless (rhs in 0..w).all() | panic("shift amount out of range")
+      lhs <<! rhs
+
+method (lhs :: (Int(w) || UInt(w) || Simd(Int(w) || UInt(w), _)) as α)
+  .$shr(rhs :: BinaryInteger) :: α:
   cond
   | ub.allowed:
       lhs >>! rhs
@@ -391,8 +439,39 @@ method (lhs :: (Int(w) || UInt(w)) as α).$shr(rhs :: BinaryInteger) :: α:
       unless rhs in 0..w | panic("shift amount out of range")
       lhs >>! rhs
 
-method (lhs :: (Int(w) || UInt(w)) as α).$shr(specl rhs :: int) :: α:
+method (lhs :: (Int(w) || UInt(w) || Simd(Int(w) || UInt(w), _)) as α)
+  .$shr(specl rhs :: int) :: α:
   lhs >>! rhs
+
+method (lhs :: Simd(Int(w) || UInt(w), n) as α).$shr(rhs :: Simd(BinaryInteger, n)) :: α:
+  cond
+  | ub.allowed:
+      lhs >>! rhs
+  | ub.suppressed:
+      lhs >>% rhs
+  | ub.checked:
+      unless (rhs in 0..w).all() | panic("shift amount out of range")
+      lhs >>! rhs
+
+//==============================================================================
+// A scalar shifted by a `Simd` is broadcast to it.
+method (lhs :: (Int(_) || UInt(_)) as α).$shl(rhs :: Simd(BinaryInteger, n)) :: Simd(α, n):
+  (lhs :: Simd(α, n)) << rhs
+
+method (lhs :: (Int(_) || UInt(_)) as α).$shl_wrap(rhs :: Simd(BinaryInteger, n)) :: Simd(α, n):
+  (lhs :: Simd(α, n)) <<% rhs
+
+method (lhs :: (Int(_) || UInt(_)) as α).$shl_unchecked(rhs :: Simd(BinaryInteger, n)) :: Simd(α, n):
+  (lhs :: Simd(α, n)) <<! rhs
+
+method (lhs :: (Int(_) || UInt(_)) as α).$shr(rhs :: Simd(BinaryInteger, n)) :: Simd(α, n):
+  (lhs :: Simd(α, n)) >> rhs
+
+method (lhs :: (Int(_) || UInt(_)) as α).$shr_wrap(rhs :: Simd(BinaryInteger, n)) :: Simd(α, n):
+  (lhs :: Simd(α, n)) >>% rhs
+
+method (lhs :: (Int(_) || UInt(_)) as α).$shr_unchecked(rhs :: Simd(BinaryInteger, n)) :: Simd(α, n):
+  (lhs :: Simd(α, n)) >>! rhs
 
 //==============================================================================
 method (specl BinaryInteger as δ).cast_exact(src :: BinaryInteger as σ) :: δ:
@@ -410,6 +489,24 @@ method (specl BinaryInteger as δ).cast_exact(src :: BinaryInteger as σ) :: δ:
 method (specl BinaryInteger as δ).cast_exact(src :: Specl(_ :: int) as σ) :: δ:
   specl.assert(σ coerces_to δ)
   src
+
+//==============================================================================
+// A cast to a `Simd` type casts each lane of a `Simd` with as many lanes, or
+// casts a scalar or `Specl` to the element type and broadcasts the result.
+method (specl Simd(BinaryInteger as ε, _) as δ).cast_exact(src :: Integral) :: δ:
+  ε.cast_exact(src)
+
+method (specl Simd(BinaryInteger as ε, n) as δ).cast_exact(src :: Simd(BinaryInteger, n) as σ) :: δ:
+  cond
+  | σ coerces_to δ:
+      src
+  | ub.allowed:
+      δ.cast_exact_unchecked(src)
+  | ub.suppressed:
+      δ.cast_wrap(src)
+  | ub.checked:
+      unless (src ≥ ε.min_value ∧ src ≤ ε.max_value).all() | panic("src value out of range")
+      δ.cast_exact_unchecked(src)
 
 //==============================================================================
 method (specl Int(wd) as δ).cast_exact_unchecked(src :: Int(ws)) :: δ:
@@ -445,6 +542,42 @@ method (specl UInt(wd) as δ).cast_exact_unchecked(src :: Int(ws)) :: δ:
       prim.trunc_nuw(src, ~to: δ)
 
 //==============================================================================
+method (specl Simd(BinaryInteger as ε, _) as δ).cast_exact_unchecked(src :: BinaryInteger) :: δ:
+  ε.cast_exact_unchecked(src)
+
+method (specl Simd(Int(wd), n) as δ).cast_exact_unchecked(src :: Simd(Int(ws), n)) :: δ:
+  cond
+  | wd ≥ ws:
+      src
+  | wd < ws:
+      prim.trunc_nsw(src, ~to: δ)
+
+method (specl Simd(UInt(wd), n) as δ).cast_exact_unchecked(src :: Simd(UInt(ws), n)) :: δ:
+  cond
+  | wd ≥ ws:
+      src
+  | wd < ws:
+      prim.trunc_nuw(src, ~to: δ)
+
+method (specl Simd(Int(wd), n) as δ).cast_exact_unchecked(src :: Simd(UInt(ws), n)) :: δ:
+  cond
+  | wd > ws:
+      src
+  | wd == ws:
+      prim.retype(src, ~to: δ)
+  | wd < ws:
+      prim.trunc_nuw_nsw(src, ~to: δ)
+
+method (specl Simd(UInt(wd), n) as δ).cast_exact_unchecked(src :: Simd(Int(ws), n)) :: δ:
+  cond
+  | wd > ws:
+      prim.zext_nneg(src, ~to: δ)
+  | wd == ws:
+      prim.retype(src, ~to: δ)
+  | wd < ws:
+      prim.trunc_nuw(src, ~to: δ)
+
+//==============================================================================
 method (specl BinaryInteger as δ).cast_wrap(specl src :: int) :: δ:
   prim.constant_int(δ, src)
 
@@ -468,6 +601,38 @@ method (specl UInt(w2) as δ).cast_wrap(src :: UInt(w1)) :: δ:
   | prim.trunc(src, ~to: δ)
 
 method (specl Int(w2) as δ).cast_wrap(src :: UInt(w1)) :: δ:
+  cond
+  | w1 < w2:
+      src
+  | w1 == w2:
+      prim.retype(src, ~to: δ)
+  | w1 > w2:
+      prim.trunc(src, ~to: δ)
+
+//==============================================================================
+method (specl Simd(BinaryInteger as ε, _) as δ).cast_wrap(src :: Integral) :: δ:
+  ε.cast_wrap(src)
+
+method (specl Simd(Int(w2), n) as δ).cast_wrap(src :: Simd(Int(w1), n)) :: δ:
+  if w1 ≤ w2
+  | src
+  | prim.trunc(src, ~to: δ)
+
+method (specl Simd(UInt(w2), n) as δ).cast_wrap(src :: Simd(Int(w1), n)) :: δ:
+  cond
+  | w1 < w2:
+      prim.sext(src, ~to: δ)
+  | w1 == w2:
+      prim.retype(src, ~to: δ)
+  | w1 > w2:
+      prim.trunc(src, ~to: δ)
+
+method (specl Simd(UInt(w2), n) as δ).cast_wrap(src :: Simd(UInt(w1), n)) :: δ:
+  if w1 ≤ w2
+  | src
+  | prim.trunc(src, ~to: δ)
+
+method (specl Simd(Int(w2), n) as δ).cast_wrap(src :: Simd(UInt(w1), n)) :: δ:
   cond
   | w1 < w2:
       src

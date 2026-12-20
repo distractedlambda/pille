@@ -1,0 +1,480 @@
+#lang rhombus/static
+
+import:
+  ffi open
+  pille/hosted
+  pille/in_rhombus open
+
+// See also `simd.rhm`. These checks look at each lane of a result, which
+// crosses to Rhombus as a list, and at panic messages.
+
+fun make_buffer(len :: Nat) :~ ptr_t:
+  let buf = new uint32_t[len]
+  for (i in 0..len):
+    mem buf[i] := i * 10
+  buf
+
+fun read_buffer(buf :: ptr_t, len :: Nat) :~ List:
+  for List (i in 0..len):
+    mem (cast (uint32_t*) buf)[i]
+
+//==============================================================================
+// Operations without undefined behavior, under every policy
+
+for (policy in [#'check, #'suppress, #'allow]):
+  hosted.configure_jit(~ub_policy: policy)
+
+  //============================================================================
+  // Shifts
+
+  check:
+    hosted.pille(v :: Simd(UInt(8), 4) = [1, 2, 3, 4],
+                 a :: Simd(UInt(8), 4) = [0, 1, 2, 7]):
+      [v << a, v <<% a, v <<! a]
+    ~is [[1, 4, 12, 0], [1, 4, 12, 0], [1, 4, 12, 0]]
+
+  check:
+    hosted.pille(v :: Simd(Int(8), 4) = [-128, -1, 64, 100],
+                 a :: Simd(Int(32), 4) = [7, 0, 6, 2]):
+      [v >> a, v >>% a, v >>! a]
+    ~is [[-1, -1, 1, 25], [-1, -1, 1, 25], [-1, -1, 1, 25]]
+
+  check:
+    hosted.pille(v :: Simd(UInt(8), 4) = [128, 255, 64, 100],
+                 a :: Simd(UInt(64), 4) = [7, 0, 6, 2]):
+      [v >> a, v >>% a, v >>! a]
+    ~is [[1, 255, 1, 25], [1, 255, 1, 25], [1, 255, 1, 25]]
+
+  check:
+    // A scalar or `Specl` amount shifts every lane.
+    hosted.pille(v :: Simd(UInt(16), 4) = [1, 2, 3, 4],
+                 a :: Int(8) = 3):
+      [v << a, v <<% a, v <<! a, v >> a, v << 2, v <<% 2, v <<! 2, v >> 1]
+    ~is [[8, 16, 24, 32], [8, 16, 24, 32], [8, 16, 24, 32], [0, 0, 0, 0],
+         [4, 8, 12, 16], [4, 8, 12, 16], [4, 8, 12, 16], [0, 1, 1, 2]]
+
+  check:
+    // A scalar shifted by a `Simd` is broadcast, keeping its type.
+    hosted.pille(x :: UInt(8) = 1,
+                 a :: Simd(UInt(32), 4) = [0, 1, 2, 7]):
+      [x << a, x <<% a, x <<! a, x >> a]
+    ~is [[1, 2, 4, 128], [1, 2, 4, 128], [1, 2, 4, 128], [1, 0, 0, 0]]
+
+  check:
+    // Wrapping shifts take each lane's amount modulo the width.
+    hosted.pille(v :: Simd(UInt(8), 4) = [1, 1, 128, 128],
+                 a :: Simd(UInt(8), 4) = [8, 9, 8, 255],
+                 b :: Simd(Int(8), 4) = [0, -1, -8, -7]):
+      [v <<% a, v >>% a, v <<% b, v >>% b]
+    ~is [[1, 2, 128, 0], [1, 0, 128, 1], [1, 128, 128, 0], [1, 0, 128, 64]]
+
+  check:
+    // A width that isn't a power of two takes the remainder.
+    hosted.pille(v :: Simd(UInt(24), 2) = [1, 1],
+                 a :: Simd(UInt(8), 2) = [24, 25]):
+      v <<% a
+    ~is [1, 2]
+
+  //============================================================================
+  // Casts
+
+  check:
+    hosted.pille(v :: Simd(Int(16), 4) = [-128, -1, 0, 127],
+                 u :: Simd(UInt(16), 4) = [0, 1, 200, 255]):
+      [Simd(Int(8), 4).cast_exact(v),
+       Simd(UInt(8), 4).cast_exact(u),
+       Simd(Int(16), 4).cast_exact(u),
+       Simd(Int(32), 4).cast_exact(v),
+       Simd(Int(8), 4).cast_exact_unchecked(v),
+       Simd(UInt(8), 4).cast_exact_unchecked(u),
+       Simd(Int(16), 4).cast_exact_unchecked(u),
+       Simd(UInt(64), 4).cast_exact_unchecked(u)]
+    ~is [[-128, -1, 0, 127], [0, 1, 200, 255], [0, 1, 200, 255], [-128, -1, 0, 127],
+         [-128, -1, 0, 127], [0, 1, 200, 255], [0, 1, 200, 255], [0, 1, 200, 255]]
+
+  check:
+    hosted.pille(v :: Simd(Int(16), 4) = [-129, -1, 256, 300],
+                 u :: Simd(UInt(16), 4) = [65535, 256, 128, 1]):
+      [Simd(Int(8), 4).cast_wrap(v),
+       Simd(UInt(8), 4).cast_wrap(v),
+       Simd(UInt(32), 4).cast_wrap(v),
+       Simd(Int(8), 4).cast_wrap(u),
+       Simd(Int(16), 4).cast_wrap(u),
+       Simd(UInt(8), 4).cast_wrap(u)]
+    ~is [[127, -1, 0, 44], [127, 255, 0, 44], [4294967167, 4294967295, 256, 300],
+         [-1, 0, -128, 1], [-1, 256, 128, 1], [255, 0, 128, 1]]
+
+  check:
+    // A scalar or `Specl` source is cast and then broadcast.
+    hosted.pille(x :: Int(32) = 100):
+      [Simd(Int(8), 2).cast_exact(x),
+       Simd(UInt(8), 2).cast_exact(200),
+       Simd(Int(8), 2).cast_exact_unchecked(x),
+       Simd(Int(8), 2).cast_wrap(x * 3),
+       Simd(UInt(8), 2).cast_wrap(-1)]
+    ~is [[100, 100], [200, 200], [100, 100], [44, 44], [255, 255]]
+
+  check:
+    hosted.pille(d :: Simd(Double, 2) = [1.5, -2.25],
+                 i :: Simd(Int(32), 2) = [-3, 7],
+                 u :: Simd(UInt(64), 2) = [0, 2**64 - 1]):
+      [Simd(Float, 2).cast(d),
+       Simd(Double, 2).cast(Simd(Float, 2).cast(d)),
+       Simd(Double, 2).cast(i),
+       Simd(Double, 2).cast(u),
+       Simd(Float, 2).cast(7),
+       Simd(Double, 2).cast(1.5 :: Float)]
+    ~is [[1.5, -2.25], [1.5, -2.25], [-3.0, 7.0], [0.0, 18446744073709551616.0],
+         [7.0, 7.0], [1.5, 1.5]]
+
+  check:
+    hosted.pille(d :: Simd(Double, 4) = [2.75, -2.75, 1000.0, -1000.0]):
+      [Simd(Int(8), 4).cast_sat(d),
+       Simd(UInt(8), 4).cast_sat(d),
+       Simd(Int(16), 4).cast_sat(-1.0e300 :: Double)]
+    ~is [[2, -2, 127, -128], [2, 0, 255, 0], [-32768, -32768, -32768, -32768]]
+
+  //============================================================================
+  // Booleans
+
+  check:
+    hosted.pille(b :: Simd(Boolean, 4) = [#true, #false, #false, #true]):
+      [¬b,
+       b.select(1, 2),
+       b.select(#false, #true),
+       b.select(1.5 :: Double, 2.5 :: Double)]
+    ~is [[#false, #true, #true, #false], [1, 2, 2, 1], [#false, #true, #true, #false],
+         [1.5, 2.5, 2.5, 1.5]]
+
+  //============================================================================
+  // Pointers
+
+  check:
+    let buf = make_buffer(8)
+    hosted.pille(p :: PtrMut(UInt(32)) = buf,
+                 i :: Simd(UInt(8), 4) = [7, 0, 3, 3]):
+      let ps :: Simd(PtrMut(UInt(32)), 4) = p
+      let qs = ps + i
+      let k :: Int(8) = -1
+      [qs[], p[i], (p + i)[], ps[i], qs[0], (qs + 1)[k]]
+    ~is [[70, 0, 30, 30], [70, 0, 30, 30], [70, 0, 30, 30], [70, 0, 30, 30],
+         [70, 0, 30, 30], [70, 0, 30, 30]]
+
+  check:
+    // Scattering to the same address stores the highest lane last.
+    let buf = make_buffer(4)
+    hosted.pille(p :: PtrMut(UInt(32)) = buf,
+                 i :: Simd(UInt(8), 4) = [3, 1, 3, 0],
+                 v :: Simd(UInt(32), 4) = [5, 6, 7, 8]):
+      p[i] := v
+    read_buffer(buf, 4)
+    ~is [8, 6, 20, 7]
+
+  check:
+    let buf = make_buffer(4)
+    hosted.pille(p :: PtrMut(UInt(32)) = buf,
+                 v :: Simd(UInt(32), 2) = [5, 6]):
+      let ps :: Simd(PtrMut(UInt(32)), 2) = p
+      (ps + Simd(USize, 2).iota * 2)[] := v
+      (ps + 1)[Simd(UInt(8), 2).iota] := v + 1
+    read_buffer(buf, 4)
+    ~is [5, 6, 7, 30]
+
+  check:
+    let buf = make_buffer(4)
+    hosted.pille(p :: RawPtr = buf,
+                 v :: Simd(UInt(16), 4) = [1, 2, 3, 4]):
+      let ps :: Simd(RawPtr, 4) = p
+      let qs = ps + Simd(UInt(8), 4).iota * 2
+      qs.store(v)
+      [qs.load(UInt(16)), ps.load(UInt(32), 4), (ps + 4).load(UInt(32))]
+    ~is [[1, 2, 3, 4], [131073, 131073, 131073, 131073],
+         [262147, 262147, 262147, 262147]]
+
+  check:
+    let buf = make_buffer(8)
+    hosted.pille(p :: Ptr(UInt(32)) = buf):
+      let ps = p + Simd(Int(8), 4).iota
+      let qs = ps + 4
+      [ps - p, qs - ps, ps - qs, (qs - 2)[], (qs -! 2)[], (qs -% 2)[],
+       (ps +! 1)[], (ps +% 1)[], (ps +% Simd(USize, 4).iota)[], (ps +! Simd(Int(8), 4).iota)[],
+       (qs - Simd(UInt(8), 4).iota)[], (qs -! Simd(UInt(8), 4).iota)[],
+       (qs -% Simd(UInt(8), 4).iota)[], ps -! p, qs -% ps]
+    ~is [[0, 1, 2, 3], [4, 4, 4, 4], [-4, -4, -4, -4], [20, 30, 40, 50], [20, 30, 40, 50],
+         [20, 30, 40, 50], [10, 20, 30, 40], [10, 20, 30, 40], [0, 20, 40, 60], [0, 20, 40, 60],
+         [40, 40, 40, 40], [40, 40, 40, 40], [40, 40, 40, 40], [0, 1, 2, 3], [4, 4, 4, 4]]
+
+  check:
+    let buf = make_buffer(8)
+    hosted.pille(p :: RawPtr = buf):
+      let ps = p + Simd(UInt(8), 4).iota * 4
+      let qs = ps + 16
+      [qs - ps, ps - qs, qs -! ps, qs -% ps, (ps - p) == (ps -% p),
+       (qs - 4).load(UInt(32)),
+       (qs -! 4).load(UInt(32)), (qs -% 4).load(UInt(32)),
+       (qs +! (-4 :: Int(8))).load(UInt(32)), (qs +% -4).load(UInt(32)),
+       (ps +! Simd(UInt(8), 4).iota * 4).load(UInt(32))]
+    ~is [[16, 16, 16, 16], [-16, -16, -16, -16], [16, 16, 16, 16], [16, 16, 16, 16],
+         [#true, #true, #true, #true], [30, 40, 50, 60], [30, 40, 50, 60],
+         [30, 40, 50, 60], [30, 40, 50, 60], [30, 40, 50, 60], [0, 20, 40, 60]]
+
+  check:
+    let buf = make_buffer(4)
+    hosted.pille(p :: PtrMut(UInt(32)) = buf):
+      let ps = p + Simd(UInt(8), 2).iota
+      let qs :: Simd(Ptr(UInt(32)), 2) = ps + 1
+      let rs :: Simd(RawPtr, 2) = ps
+      [ps < qs, ps ≤ qs, ps > qs, ps ≥ qs, ps == qs - 1, ps != qs - 1,
+       rs < qs.raw, rs == ps.raw, ps.is_null, rs.is_null,
+       Simd(Ptr(UInt(32)), 2).null.is_null, Simd(RawPtr, 2).null.is_null]
+    ~is [[#true, #true], [#true, #true], [#false, #false], [#false, #false],
+         [#true, #true], [#false, #false], [#true, #true], [#true, #true],
+         [#false, #false], [#false, #false], [#true, #true], [#true, #true]]
+
+  check:
+    let buf = make_buffer(4)
+    hosted.pille(p :: RawPtr = buf):
+      let rs = p + Simd(UInt(8), 2).iota * 8
+      var ps = Simd(PtrMut(UInt(32)), 2).from_raw(rs)
+      let before = ps[]
+      ps.raw := rs + 4
+      [before, ps[]]
+    ~is [[0, 20], [10, 30]]
+
+  check:
+    // A `Simd` of pointers crosses to Rhombus as a list of pointers.
+    let buf = make_buffer(4)
+    let [p, q]:
+      hosted.pille(p :: PtrMut(UInt(32)) = buf):
+        (p :: Simd(PtrMut(UInt(32)), 2)) + Simd(UInt(8), 2).iota * 3
+    [mem (cast (uint32_t*) p)[0], mem (cast (uint32_t*) q)[0]]
+    ~is [0, 30]
+
+  check:
+    let buf = make_buffer(5)
+    let before:
+      hosted.pille(s :: SliceMut(UInt(32)) = [buf, 5],
+                   i :: Simd(Int(8), 4) = [4, 0, 2, 2]):
+        let before = s[i]
+        s[i] := before + 1
+        before
+    [before, read_buffer(buf, 5)]
+    ~is [[40, 0, 20, 20], [1, 10, 21, 30, 41]]
+
+//==============================================================================
+// Managed undefined behavior under `check`
+
+hosted.configure_jit(~ub_policy: #'check)
+
+check:
+  hosted.pille(v :: Simd(UInt(8), 2) = [1, 1], a :: Simd(UInt(8), 2) = [7, 8]):
+    v << a
+  ~throws "shift amount out of range"
+
+check:
+  hosted.pille(v :: Simd(Int(8), 2) = [1, 1], a :: Simd(Int(8), 2) = [0, -1]):
+    v >> a
+  ~throws "shift amount out of range"
+
+check:
+  hosted.pille(v :: Simd(UInt(8), 2) = [1, 1], a :: UInt(8) = 8):
+    v << a
+  ~throws "shift amount out of range"
+
+check:
+  hosted.pille(x :: UInt(8) = 1, a :: Simd(UInt(8), 2) = [0, 8]):
+    x >> a
+  ~throws "shift amount out of range"
+
+check:
+  hosted.pille(v :: Simd(Int(16), 2) = [127, 128]):
+    Simd(Int(8), 2).cast_exact(v)
+  ~throws "src value out of range"
+
+check:
+  hosted.pille(v :: Simd(Int(16), 2) = [0, -1]):
+    Simd(UInt(16), 2).cast_exact(v)
+  ~throws "src value out of range"
+
+check:
+  hosted.pille(x :: Int(16) = 300):
+    Simd(Int(8), 2).cast_exact(x)
+  ~throws "src value out of range"
+
+check:
+  let buf = make_buffer(2)
+  hosted.pille(p :: RawPtr = buf, m :: Simd(Boolean, 2) = [#true, #false]):
+    m.select(p, RawPtr.null).load(UInt(32))
+  ~throws "null pointer dereference"
+
+check:
+  let buf = make_buffer(2)
+  hosted.pille(p :: RawPtr = buf, m :: Simd(Boolean, 2) = [#false, #true]):
+    m.select(p, RawPtr.null).store(Simd(UInt(32), 2).iota)
+  ~throws "null pointer dereference"
+
+check:
+  let buf = make_buffer(2)
+  hosted.pille(p :: Ptr(UInt(32)) = buf, m :: Simd(Boolean, 2) = [#true, #false]):
+    m.select(p, Ptr(UInt(32)).null)[]
+  ~throws "null pointer dereference"
+
+check:
+  let buf = make_buffer(2)
+  hosted.pille(p :: RawPtr = buf, m :: Simd(Boolean, 2) = [#true, #false]):
+    m.select(p, p + 2).load(UInt(32))
+  ~throws "misaligned pointer"
+
+check:
+  let buf = make_buffer(2)
+  hosted.pille(p :: RawPtr = buf, m :: Simd(Boolean, 2) = [#true, #false]):
+    m.select(p, p + 2).store(Simd(UInt(32), 2).iota)
+  ~throws "misaligned pointer"
+
+check:
+  let buf = make_buffer(4)
+  hosted.pille(p :: RawPtr = buf):
+    Simd(Ptr(UInt(32)), 2).from_raw(p + Simd(UInt(8), 2).iota * 2)
+    #void
+  ~throws "misaligned pointer"
+
+check:
+  let buf = make_buffer(4)
+  hosted.pille(p :: PtrMut(UInt(32)) = buf):
+    var ps :: Simd(PtrMut(UInt(32)), 2) = p
+    ps.raw := ps.raw + Simd(UInt(8), 2).iota
+    #void
+  ~throws "misaligned pointer"
+
+check:
+  // A typed pointer's constructor doesn't check alignment, but dereferencing
+  // does.
+  let buf = make_buffer(4)
+  hosted.pille(p :: RawPtr = buf):
+    let q :: Simd(Ptr(UInt(32)), 2) = Ptr(UInt(32)){p + 1}
+    q[]
+  ~throws "misaligned pointer"
+
+check:
+  hosted.pille(i :: Simd(UInt(8), 2) = [0, 1]):
+    Simd(RawPtr, 2).null + i
+    #void
+  ~throws "nonzero offset from null pointer"
+
+check:
+  hosted.pille(i :: Simd(Int(8), 2) = [0, -1]):
+    Simd(PtrMut(UInt(32)), 2).null + i
+    #void
+  ~throws "nonzero offset from null pointer"
+
+check:
+  // Like the overflow tests in `pointer_hosted.rhm`, these rely on the
+  // buffer's address being below 2^63.
+  let buf = make_buffer(1)
+  hosted.pille(p :: RawPtr = buf, u :: Simd(USize, 2) = [0, 2**64 - 1]):
+    (p :: Simd(RawPtr, 2)) + u
+    #void
+  ~throws "pointer arithmetic overflow"
+
+check:
+  let buf = make_buffer(1)
+  hosted.pille(p :: RawPtr = buf, i :: Simd(ISize, 2) = [0, -(2**63)]):
+    (p :: Simd(RawPtr, 2)) + i
+    #void
+  ~throws "pointer arithmetic overflow/underflow"
+
+check:
+  let buf = make_buffer(1)
+  hosted.pille(p :: Ptr(UInt(32)) = buf, u :: Simd(USize, 2) = [0, 2**62]):
+    (p :: Simd(Ptr(UInt(32)), 2)) + u
+    #void
+  ~throws "integer overflow or underflow"
+
+check:
+  let buf = make_buffer(1)
+  hosted.pille(p :: RawPtr = buf, i :: Simd(ISize, 2) = [0, -(2**63)]):
+    let ps :: Simd(RawPtr, 2) = p
+    (ps +% i) - ps
+  ~throws "pointer difference overflow"
+
+check:
+  let buf = make_buffer(2)
+  hosted.pille(p :: RawPtr = buf):
+    let ps :: Simd(Ptr(UInt(32)), 2) = Ptr(UInt(32)){p}
+    let qs :: Simd(Ptr(UInt(32)), 2) = Ptr(UInt(32)){p + 2}
+    qs - ps
+  ~throws "pointer difference is not a multiple of the element stride"
+
+//==============================================================================
+// Managed undefined behavior under `suppress`
+
+hosted.configure_jit(~ub_policy: #'suppress)
+
+check:
+  // Shift amounts wrap, as with `<<%` and `>>%`.
+  hosted.pille(v :: Simd(UInt(8), 2) = [1, 128],
+               a :: Simd(UInt(8), 2) = [8, 9],
+               b :: Simd(Int(8), 2) = [-1, -8],
+               c :: UInt(8) = 9):
+    [v << a, v >> a, v << b, v >> b, v << c, v >> c]
+  ~is [[1, 0], [1, 64], [128, 128], [0, 128], [2, 0], [0, 64]]
+
+check:
+  hosted.pille(x :: UInt(8) = 1, a :: Simd(UInt(8), 2) = [8, 15]):
+    x << a
+  ~is [1, 128]
+
+check:
+  // Out-of-range casts wrap, as with `cast_wrap`.
+  hosted.pille(v :: Simd(Int(16), 2) = [127, 300],
+               w :: Simd(Int(16), 2) = [-1, 0]):
+    [Simd(Int(8), 2).cast_exact(v), Simd(UInt(8), 2).cast_exact(w)]
+  ~is [[127, 44], [255, 0]]
+
+check:
+  // Loads and stores don't require alignment. Lane 1 of the load reads the
+  // high half of `buf[0]` and the low half of `buf[1]`. Lane 0 of the store
+  // writes the high half of `buf[1]` and the low half of `buf[2]`, and then
+  // lane 1 writes all of `buf[2]`.
+  let buf = make_buffer(3)
+  let loaded:
+    hosted.pille(p :: RawPtr = buf, m :: Simd(Boolean, 2) = [#true, #false]):
+      let loaded = m.select(p, p + 2).load(UInt(32))
+      m.select(p + 6, p + 8).store(Simd(UInt(32), 2).iota + 1)
+      loaded
+  [loaded, read_buffer(buf, 3)]
+  ~is [[0, 10 * 65536], [0, 10 + 65536, 2]]
+
+check:
+  // Pointer arithmetic and differences wrap, and offsetting a null pointer is
+  // allowed.
+  let buf = make_buffer(1)
+  hosted.pille(p :: RawPtr = buf,
+               u :: Simd(USize, 2) = [0, 2**64 - 1],
+               i :: Simd(ISize, 2) = [0, -(2**63)]):
+    let ps :: Simd(RawPtr, 2) = p
+    [ps + u == ps - Simd(USize, 2).iota,
+     (Simd(RawPtr, 2).null + Simd(UInt(8), 2).iota) -% RawPtr.null,
+     (ps +% i) - ps]
+  ~is [[#true, #true], [0, 1], [0, -(2**63)]]
+
+check:
+  let buf = make_buffer(2)
+  hosted.pille(p :: RawPtr = buf):
+    let ps :: Simd(Ptr(UInt(32)), 2) = Ptr(UInt(32)){p}
+    let qs :: Simd(Ptr(UInt(32)), 2) = Ptr(UInt(32)){p + 6}
+    qs - ps
+  ~is [1, 1]
+
+check:
+  // Slice indexes are checked under `suppress` too.
+  let buf = make_buffer(4)
+  hosted.pille(s :: Slice(UInt(32)) = [buf, 4], i :: Simd(UInt(8), 2) = [3, 4]):
+    s[i]
+  ~throws "slice index out of bounds"
+
+check:
+  let buf = make_buffer(4)
+  hosted.pille(s :: SliceMut(UInt(32)) = [buf, 4], i :: Simd(Int(8), 2) = [-1, 0]):
+    s[i] := Simd(UInt(32), 2).iota
+  ~throws "slice index out of bounds"

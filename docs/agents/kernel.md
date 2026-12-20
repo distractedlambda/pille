@@ -382,6 +382,9 @@ same type.
   `!a`, `a && b`, `a || b`, `maybe(a)`, `matching(pat)`. **A bare identifier
   that's bound in `specl_expr` is an equality pattern; an unbound one is a
   metavariable**, and repeated metavariables must match the same value.
+  After `p || q`, only the metavariables that every alternative binds are
+  bound, so in `(Int(w) || Simd(Int(w), n)) as α`, `n` stays unbound, and a
+  later `Simd(Int(ws), n)` binds it afresh instead of matching the lane count.
 - `specl.match e | pat: body | ...` picks the first matching case at compile
   time and concretizes only that body. Likewise, `if` with a specl `Boolean` test
   concretizes only the branch it takes, and `cond`, `when`, `unless`, `&&`, and
@@ -431,6 +434,51 @@ those make sense. The patterns in use:
 
 Factor repeated checks into plain functions (`check_align`, `check_access`,
 `check_offset` in `pointer.rhm`).
+
+## `Simd` counterparts of scalar operations
+
+Every operation on a `Simd.Scalar` type (integers, floats, `Boolean`, raw and
+typed pointers) has a lanewise counterpart on `Simd`s of that type, and a
+change to one should be mirrored in the other. The exception, on purpose, is
+the logical negation `!`, which takes only scalars, like `&&` and `||`: a
+`Simd(Boolean, _)` is negated with `¬` (`$not`). The counterparts live in the
+element type's module (`int.rhm`, `float.rhm`, `pointer.rhm`, `slice.rhm`),
+next to the scalar definitions; `simd.rhm` holds the coercions and
+unification rules for `Simd` types and the vector-only operations
+(reductions, `iota`, `select`), and `SparseSimd`, which is being phased out.
+
+- **Combine definitions where the body works for both**, with a pattern like
+  `(BinaryInteger || Simd(BinaryInteger, _)) as α` (the arithmetic in
+  `int.rhm` and `float.rhm`). Otherwise write a separate `Simd` overload right
+  after the scalar one. Bodies differ mostly in their checks, which test a
+  `Simd(Boolean, n)` with `.any()` or `.all()`: `(rhs in 0..w).all()`, since
+  `Range.$contains` is lanewise on a `Simd`.
+- An operation whose operands have two types that mustn't mix shapes (a cast's
+  source and destination, a pointer and its offset) takes `Simd(_, n)` on both
+  sides with the same `n`, as its own overload; see the pitfall about `||`
+  under "Specl in feature code".
+- **Scalars broadcast.** The generic operators unify a scalar with a `Simd`, so
+  `v + 1` and `x + v` need nothing more. Where unification doesn't apply,
+  there are explicit broadcasting overloads: a cast to a `Simd` type also takes
+  a scalar or `Specl` source (casting it to the element type), a `Simd`
+  shift takes a scalar or `Specl` amount and a scalar shifted by a `Simd`
+  keeps its own type as the element type, `Simd` pointers take scalar offsets
+  and a scalar pointer takes `Simd` offsets (`broadcast_offset_ops` in
+  `pointer.rhm`), `Simd(Boolean, n).select` takes scalar branches, and a
+  scalar typed pointer or a slice takes a `Simd` index.
+- A `Specl` operand keeps its compile-time checks: `v << 8` on 8-bit lanes
+  fails concretization just as the scalar shift does, because the scalar
+  methods with a `specl` parameter also accept a `Simd` receiver.
+- `Simd` pointers dereference with `prim.masked_gather` and
+  `prim.masked_scatter` and an all-`#true` mask. A scatter stores lanes in
+  order, so the highest lane wins when addresses overlap.
+- Typed `Simd` pointers have no `$new`, so code rebuilds them from raw ones
+  with `prim.retype(raws, ~to: φ)`, where scalar code builds the result with
+  `.{...}`.
+- A method head too long for one line continues with a leading `.` before the
+  method name (`method (lhs :: ...)` and then `  .$shl(rhs :: ...) :: α:`), as
+  the shifts in `int.rhm` do.
+- Doc entries for the counterparts go in `simd.scrbl` (see `manual.md`).
 
 ## Primitives (`kernel/prim/`)
 

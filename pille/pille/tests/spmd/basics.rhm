@@ -16,6 +16,17 @@ test:
     assert(x == 42)
 
 test:
+  // `p + program_index` is a sequence of pointers, and converting it to a
+  // varying pointer offsets a `Simd` of pointers.
+  let buf = SliceMut.new(8, 0 :: UInt(32))
+  let p = buf.ptr
+  spmd(4):
+    let q :: Varying(PtrMut(UInt(32))) = p + program_index
+    q[] := 7
+  for (i in buf.indices):
+    assert(buf[i] == (if i < 4 | 7 | 0))
+
+test:
   ~expect_concr_fail
   // As outside `spmd`, offsetting a pointer to an erased type is
   // rejected, whether the pointer or the offset varies.

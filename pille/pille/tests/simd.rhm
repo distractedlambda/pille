@@ -509,6 +509,178 @@ test:
   d :: Simd(Float, 2)
 
 //==============================================================================
+// Shifts (`simd_hosted.rhm` checks each lane)
+
+test:
+  // A shift's result has the type of its `lhs`, whatever the type of its
+  // `rhs`, and a scalar `lhs` with a vector `rhs` is broadcast.
+  let v = Simd(UInt(8), 4).iota
+  let a = Simd(Int(32), 4).iota
+  let x :: UInt(64) = 1
+  assert(type_of(v << a) == Simd(UInt(8), 4))
+  assert(type_of(v >>% a) == Simd(UInt(8), 4))
+  assert(type_of(v <<! x) == Simd(UInt(8), 4))
+  assert(type_of(v >> 1) == Simd(UInt(8), 4))
+  assert(type_of(x << v) == Simd(UInt(64), 4))
+  assert(((v << 1) == v + v).all())
+  assert(((v << a) >> a == v).all())
+  // The lanes of x << v are 1, 2, 4, and 8.
+  assert((x << v).reduce_or() == 15)
+  assert(((x << v) >> v == 1).all())
+
+test:
+  ~expect_concr_fail
+  Simd(UInt(8), 4).iota << 8
+
+test:
+  ~expect_concr_fail
+  Simd(UInt(8), 4).iota <<! -1
+
+test:
+  ~expect_concr_fail
+  Simd(UInt(8), 4).iota >>% -1
+
+test:
+  ~expect_concr_fail
+  Simd(UInt(8), 4).iota << Simd(UInt(8), 8).iota
+
+test:
+  ~expect_concr_fail
+  let d :: Simd(Double, 4) = 1.0
+  d << 1
+
+//==============================================================================
+// Casts (`simd_hosted.rhm` checks each lane)
+
+test:
+  let v = Simd(Int(16), 4).iota
+  assert(type_of(Simd(UInt(8), 4).cast_exact(v)) == Simd(UInt(8), 4))
+  assert(type_of(Simd(UInt(8), 4).cast_wrap(v)) == Simd(UInt(8), 4))
+  assert(type_of(Simd(UInt(8), 4).cast_exact_unchecked(v)) == Simd(UInt(8), 4))
+  assert(type_of(Simd(Float, 4).cast(v)) == Simd(Float, 4))
+  assert(type_of(Simd(Int(8), 4).cast_sat(Simd(Float, 4).cast(v))) == Simd(Int(8), 4))
+  assert((Simd(UInt(8), 4).cast_exact(v) == Simd(UInt(8), 4).iota).all())
+  assert((Simd(Int(64), 4).cast_wrap(v) == Simd(Int(64), 4).iota).all())
+  assert((Simd(Int(8), 4).cast_sat(Simd(Double, 4).cast(v)) == Simd(Int(8), 4).iota).all())
+
+test:
+  ~expect_concr_fail
+  Simd(Int(8), 4).cast_wrap(Simd(Int(16), 8).iota)
+
+test:
+  ~expect_concr_fail
+  Simd(Int(8), 4).cast_exact(Simd(Int(16), 2).iota)
+
+test:
+  ~expect_concr_fail
+  Simd(Int(8), 4).cast_exact(300)
+
+test:
+  ~expect_concr_fail
+  let d :: Simd(Double, 2) = 1.0
+  Simd(Float, 4).cast(d)
+
+test:
+  ~expect_concr_fail
+  Simd(Int(8), 4).cast_sat(Simd(Int(16), 4).iota)
+
+test:
+  ~expect_concr_fail
+  Simd(Float, 4).cast_exact(Simd(Int(16), 4).iota)
+
+//==============================================================================
+// Booleans
+
+test:
+  let v = Simd(UInt(8), 4).iota
+  let lo = v < 2
+  assert(type_of(¬lo) == Simd(Boolean, 4))
+  assert((¬lo == (v ≥ 2)).all())
+  // Scalar branches are broadcast.
+  assert(type_of(lo.select(1, 2)) == Simd(UInt(2), 4))
+  assert((lo.select(v, 9) == lo.select(v, v + 9 - v)).all())
+  assert((lo.select(#true, #false) == lo).all())
+
+// `!` takes only scalars, on purpose; `Simd`s use `¬`.
+test:
+  ~expect_concr_fail
+  !(Simd(UInt(8), 4).iota < 2)
+
+//==============================================================================
+// Pointers (`simd_hosted.rhm` checks more, including panics)
+
+test:
+  let ps :: Simd(RawPtr, 4) = .null
+  assert(ps.is_null.all())
+  assert((ps == RawPtr.null).all())
+  assert(type_of(Simd(PtrMut(UInt(8)), 4).null) == Simd(PtrMut(UInt(8)), 4))
+  assert(Simd(PtrMut(UInt(8)), 4).null.is_null.all())
+  let qs :: Simd(Ptr(UInt(8)), 4) = Simd(PtrMut(UInt(8)), 4).null
+  let rs :: Simd(RawPtr, 4) = qs
+  assert((rs == ps).all())
+  assert((qs.raw == ps).all())
+
+test:
+  let buf = SliceMut.new(8, 0 :: UInt(32))
+  let i = Simd(USize, 4).iota
+  let x = Simd(UInt(32), 4).iota
+  // Scatter to and gather from the even elements.
+  buf[i * 2] := x + 1
+  assert((buf[i * 2] == x + 1).all())
+  assert((buf[i * 2 + 1] == 0).all())
+  let p = buf.ptr
+  assert((p[i * 2] == x + 1).all())
+  let ps = p + i
+  assert(type_of(ps) == Simd(PtrMut(UInt(32)), 4))
+  assert(((ps + i)[] == x + 1).all())
+  assert((ps[i] == x + 1).all())
+  assert(((ps + 4) - ps == 4).all())
+  assert(((ps + 4) > ps).all())
+  // The lanes store to elements 0, 2, 4, and 6, so the first four elements
+  // are then 0, 0, 10, and 0.
+  (ps + i)[] := x * 10
+  assert((ps.raw.load(UInt(32)) == (x == 2).select(x * 5, 0)).all())
+
+test:
+  // Offsets are scaled by the element's stride.
+  let buf = SliceMut.new(4, 0 :: UInt(16))
+  let p = buf.ptr
+  let ps :: Simd(PtrMut(UInt(16)), 2) = p
+  let qs = ps + Simd(Int(8), 2).iota
+  assert((qs.raw - ps.raw == Simd(ISize, 2).iota * 2).all())
+  assert((qs - p == Simd(ISize, 2).iota).all())
+  assert(((qs + 2) - (ps + 1) == Simd(ISize, 2).iota + 1).all())
+
+test:
+  ~expect_concr_fail
+  Simd(Ptr(Void), 2).null + 1
+
+test:
+  ~expect_concr_fail
+  Simd(Ptr(Void), 2).null - Simd(Int(8), 2).iota
+
+test:
+  ~expect_concr_fail
+  let ps = Simd(Ptr(Void), 2).null
+  ps - ps
+
+test:
+  ~expect_concr_fail
+  Ptr(Void).null + Simd(Int(8), 2).iota
+
+test:
+  ~expect_concr_fail
+  Simd(RawPtr, 2).null.load(Tuple(Int(8), Int(8)))
+
+test:
+  ~expect_concr_fail
+  Simd(RawPtr, 2).null.load(Void)
+
+test:
+  ~expect_concr_fail
+  Simd(RawPtr, 2).null + Simd(Int(8), 4).iota
+
+//==============================================================================
 // Never
 
 test:

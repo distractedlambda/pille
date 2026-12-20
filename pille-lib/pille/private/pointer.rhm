@@ -9,20 +9,31 @@ import:
   "type_traits.rhm" open
 
 //==============================================================================
-fun check_align(ptr :: RawPtr, specl align :: alignment) :: Void:
-  unless prim.ptrtoaddr(ptr, ~to: USize) % align == 0
-  | panic("misaligned pointer")
+fun check_align
+| (ptr :: RawPtr, specl align :: alignment) :: Void:
+    unless prim.ptrtoaddr(ptr, ~to: USize) % align == 0
+    | panic("misaligned pointer")
+| (ptrs :: Simd(RawPtr, n), specl align :: alignment) :: Void:
+    unless (prim.ptrtoaddr(ptrs, ~to: Simd(USize, n)) % align == 0).all()
+    | panic("misaligned pointer")
 
 //==============================================================================
-fun check_access(ptr :: RawPtr, specl align :: alignment) :: Void:
-  when ptr.is_null | panic("null pointer dereference")
-  check_align(ptr, align)
+fun check_access
+| (ptr :: RawPtr, specl align :: alignment) :: Void:
+    when ptr.is_null | panic("null pointer dereference")
+    check_align(ptr, align)
+| (ptrs :: Simd(RawPtr, _), specl align :: alignment) :: Void:
+    when ptrs.is_null.any() | panic("null pointer dereference")
+    check_align(ptrs, align)
 
 //==============================================================================
-fun check_offset(ptr :: RawPtr, offset :: ISize || USize) :: Void:
-  // Under the `allow` policy, `+` lowers to an `inbounds` GEP, and the only
-  // pointer in bounds of a null pointer is the null pointer itself.
-  when ptr.is_null && offset != 0 | panic("nonzero offset from null pointer")
+fun check_offset
+| (ptr :: RawPtr, offset :: ISize || USize) :: Void:
+    // Under the `allow` policy, `+` lowers to an `inbounds` GEP, and the only
+    // pointer in bounds of a null pointer is the null pointer itself.
+    when ptr.is_null && offset != 0 | panic("nonzero offset from null pointer")
+| (ptrs :: Simd(RawPtr, n), offsets :: Simd(ISize || USize, n)) :: Void:
+    when (ptrs.is_null ∧ offsets != 0).any() | panic("nonzero offset from null pointer")
 
 //==============================================================================
 property (specl RawPtr).null :: RawPtr:
@@ -30,6 +41,12 @@ property (specl RawPtr).null :: RawPtr:
 
 property (ptr :: RawPtr).is_null :: Boolean:
   ptr == RawPtr.null
+
+property (specl Simd(RawPtr, _) as φ).null :: φ:
+  RawPtr.null
+
+property (ptrs :: Simd(RawPtr, n)).is_null :: Simd(Boolean, n):
+  ptrs == RawPtr.null
 
 //==============================================================================
 method (ptr :: RawPtr).load(specl α :: !Erased) :: α:
@@ -48,6 +65,23 @@ method (ptr :: RawPtr).load(specl α :: !Erased, specl align :: alignment) :: α
       prim.load(α, align, ptr)
 
 //==============================================================================
+// A `Simd` of pointers loads and stores each lane with a gather or scatter
+// that enables every lane.
+method (ptrs :: Simd(RawPtr, n)).load(specl α :: Simd.Scalar) :: Simd(α, n):
+  ptrs.load(α, α.byte_align)
+
+method (ptrs :: Simd(RawPtr, n)).load(specl α :: Simd.Scalar, specl align :: alignment) :: Simd(α, n):
+  let mask :: Simd(Boolean, n) = #true
+  cond
+  | ub.allowed:
+      prim.masked_gather(ptrs, align, mask, prim.poison(Simd(α, n)))
+  | ub.suppressed:
+      prim.masked_gather(ptrs, 1, mask, prim.poison(Simd(α, n)))
+  | ub.checked:
+      check_access(ptrs, align)
+      prim.masked_gather(ptrs, align, mask, prim.poison(Simd(α, n)))
+
+//==============================================================================
 method (ptr :: RawPtr).store(value :: !Erased as α) :: Void:
   ptr.store(value, α.byte_align)
 
@@ -61,6 +95,21 @@ method (ptr :: RawPtr).store(value :: !Erased as α, specl align :: alignment) :
   | ub.checked:
       check_access(ptr, align)
       prim.store(align, ptr, value)
+
+//==============================================================================
+method (ptrs :: Simd(RawPtr, n)).store(values :: Simd(α, n)) :: Void:
+  ptrs.store(values, α.byte_align)
+
+method (ptrs :: Simd(RawPtr, n)).store(values :: Simd(_, n), specl align :: alignment) :: Void:
+  let mask :: Simd(Boolean, n) = #true
+  cond
+  | ub.allowed:
+      prim.masked_scatter(values, ptrs, align, mask)
+  | ub.suppressed:
+      prim.masked_scatter(values, ptrs, 1, mask)
+  | ub.checked:
+      check_access(ptrs, align)
+      prim.masked_scatter(values, ptrs, align, mask)
 
 //==============================================================================
 method (ptr :: RawPtr).$add(offset :: Int(_)) :: RawPtr:
@@ -101,6 +150,44 @@ method (ptr :: RawPtr).$add(specl offset :: int) :: RawPtr:
       ptr + (offset :: ISize)
 
 //==============================================================================
+method (ptrs :: Simd(RawPtr, n)).$add(offsets :: Simd(Int(_), n)) :: Simd(RawPtr, n):
+  cond
+  | ub.allowed:
+      ptrs +! offsets
+  | ub.suppressed:
+      ptrs +% offsets
+  | ub.checked:
+      let offsets = Simd(ISize, n).cast_exact(offsets)
+      check_offset(ptrs, offsets)
+      let new = ptrs +% offsets
+      if ((offsets > 0 ∧ new ≤ ptrs) ∨ (offsets < 0 ∧ new ≥ ptrs)).any()
+      | panic("pointer arithmetic overflow/underflow")
+      | new
+
+method (ptrs :: Simd(RawPtr, n)).$add(offsets :: Simd(UInt(_), n)) :: Simd(RawPtr, n):
+  cond
+  | ub.allowed:
+      ptrs +! offsets
+  | ub.suppressed:
+      ptrs +% offsets
+  | ub.checked:
+      let offsets = Simd(USize, n).cast_exact(offsets)
+      check_offset(ptrs, offsets)
+      let new = ptrs +% offsets
+      if (new < ptrs).any()
+      | panic("pointer arithmetic overflow")
+      | new
+
+method (ptrs :: Simd(RawPtr, n)).$add(specl offset :: int) :: Simd(RawPtr, n):
+  cond
+  | offset == 0:
+      ptrs
+  | offset > 0:
+      ptrs + (offset :: Simd(USize, n))
+  | offset < 0:
+      ptrs + (offset :: Simd(ISize, n))
+
+//==============================================================================
 method (ptr :: RawPtr).$add_unchecked(offset :: Int(_)) :: RawPtr:
   prim.ptradd ~inbounds (ptr, ISize.cast_exact_unchecked(offset))
 
@@ -117,11 +204,34 @@ method (ptr :: RawPtr).$add_unchecked(specl offset :: int) :: RawPtr:
       ptr +! (offset :: ISize)
 
 //==============================================================================
+method (ptrs :: Simd(RawPtr, n)).$add_unchecked(offsets :: Simd(Int(_), n)) :: Simd(RawPtr, n):
+  prim.ptradd ~inbounds (ptrs, Simd(ISize, n).cast_exact_unchecked(offsets))
+
+method (ptrs :: Simd(RawPtr, n)).$add_unchecked(offsets :: Simd(UInt(_), n)) :: Simd(RawPtr, n):
+  prim.ptradd ~inbounds ~nuw (ptrs, Simd(USize, n).cast_exact_unchecked(offsets))
+
+method (ptrs :: Simd(RawPtr, n)).$add_unchecked(specl offset :: int) :: Simd(RawPtr, n):
+  cond
+  | offset == 0:
+      ptrs
+  | offset > 0:
+      ptrs +! (offset :: Simd(USize, n))
+  | offset < 0:
+      ptrs +! (offset :: Simd(ISize, n))
+
+//==============================================================================
 method (ptr :: RawPtr).$add_wrap(offset :: BinaryInteger) :: RawPtr:
   prim.ptradd(ptr, ISize.cast_wrap(offset))
 
 method (ptr :: RawPtr).$add_wrap(specl offset :: int) :: RawPtr:
   ptr +% ISize.cast_wrap(offset)
+
+//==============================================================================
+method (ptrs :: Simd(RawPtr, n)).$add_wrap(offsets :: Simd(BinaryInteger, n)) :: Simd(RawPtr, n):
+  prim.ptradd(ptrs, Simd(ISize, n).cast_wrap(offsets))
+
+method (ptrs :: Simd(RawPtr, n)).$add_wrap(specl offset :: int) :: Simd(RawPtr, n):
+  ptrs +% Simd(ISize, n).cast_wrap(offset)
 
 //==============================================================================
 method (ptr :: RawPtr).$sub(amount :: BinaryInteger) :: RawPtr:
@@ -131,6 +241,13 @@ method (ptr :: RawPtr).$sub(specl amount :: int) :: RawPtr:
   ptr + (-amount)
 
 //==============================================================================
+method (ptrs :: Simd(RawPtr, n)).$sub(amounts :: Simd(BinaryInteger, n)) :: Simd(RawPtr, n):
+  ptrs + (- Simd(ISize, n).cast_exact(amounts))
+
+method (ptrs :: Simd(RawPtr, n)).$sub(specl amount :: int) :: Simd(RawPtr, n):
+  ptrs + (-amount)
+
+//==============================================================================
 method (ptr :: RawPtr).$sub_unchecked(amount :: BinaryInteger) :: RawPtr:
   ptr +! (-! ISize.cast_exact_unchecked(amount))
 
@@ -138,11 +255,25 @@ method (ptr :: RawPtr).$sub_unchecked(specl amount :: int) :: RawPtr:
   ptr +! (-amount)
 
 //==============================================================================
+method (ptrs :: Simd(RawPtr, n)).$sub_unchecked(amounts :: Simd(BinaryInteger, n)) :: Simd(RawPtr, n):
+  ptrs +! (-! Simd(ISize, n).cast_exact_unchecked(amounts))
+
+method (ptrs :: Simd(RawPtr, n)).$sub_unchecked(specl amount :: int) :: Simd(RawPtr, n):
+  ptrs +! (-amount)
+
+//==============================================================================
 method (ptr :: RawPtr).$sub_wrap(amount :: BinaryInteger) :: RawPtr:
   ptr +% (-% ISize.cast_wrap(amount))
 
 method (ptr :: RawPtr).$sub_wrap(specl amount :: int) :: RawPtr:
   ptr +% (-amount)
+
+//==============================================================================
+method (ptrs :: Simd(RawPtr, n)).$sub_wrap(amounts :: Simd(BinaryInteger, n)) :: Simd(RawPtr, n):
+  ptrs +% (-% Simd(ISize, n).cast_wrap(amounts))
+
+method (ptrs :: Simd(RawPtr, n)).$sub_wrap(specl amount :: int) :: Simd(RawPtr, n):
+  ptrs +% (-amount)
 
 //==============================================================================
 method (ptr :: RawPtr).$sub(other :: RawPtr) :: ISize:
@@ -168,6 +299,26 @@ method (ptr :: RawPtr).$sub_wrap(other :: RawPtr) :: ISize:
   ISize.cast_wrap(prim.ptrtoaddr(ptr, ~to: USize) -% prim.ptrtoaddr(other, ~to: USize))
 
 //==============================================================================
+method (ptrs :: Simd(RawPtr, n)).$sub(others :: Simd(RawPtr, n)) :: Simd(ISize, n):
+  cond
+  | ub.allowed:
+      ptrs -! others
+  | ub.suppressed:
+      ptrs -% others
+  | ub.checked:
+      let diffs = ptrs -% others
+      if ((ptrs ≥ others) != (diffs ≥ 0)).any()
+      | panic("pointer difference overflow")
+      | diffs
+
+method (ptrs :: Simd(RawPtr, n)).$sub_unchecked(others :: Simd(RawPtr, n)) :: Simd(ISize, n):
+  ptrs -% others
+
+method (ptrs :: Simd(RawPtr, n)).$sub_wrap(others :: Simd(RawPtr, n)) :: Simd(ISize, n):
+  Simd(ISize, n).cast_wrap(
+    prim.ptrtoaddr(ptrs, ~to: Simd(USize, n)) -% prim.ptrtoaddr(others, ~to: Simd(USize, n)))
+
+//==============================================================================
 method (ptr :: RawPtr).$eq(other :: RawPtr) :: Boolean:
   prim.icmp_eq(ptr, other)
 
@@ -185,6 +336,25 @@ method (ptr :: RawPtr).$gt(other :: RawPtr) :: Boolean:
 
 method (ptr :: RawPtr).$ge(other :: RawPtr) :: Boolean:
   prim.icmp_uge(ptr, other)
+
+//==============================================================================
+method (ptrs :: Simd(RawPtr, n)).$eq(others :: Simd(RawPtr, n)) :: Simd(Boolean, n):
+  prim.icmp_eq(ptrs, others)
+
+method (ptrs :: Simd(RawPtr, n)).$ne(others :: Simd(RawPtr, n)) :: Simd(Boolean, n):
+  prim.icmp_ne(ptrs, others)
+
+method (ptrs :: Simd(RawPtr, n)).$lt(others :: Simd(RawPtr, n)) :: Simd(Boolean, n):
+  prim.icmp_ult(ptrs, others)
+
+method (ptrs :: Simd(RawPtr, n)).$le(others :: Simd(RawPtr, n)) :: Simd(Boolean, n):
+  prim.icmp_ule(ptrs, others)
+
+method (ptrs :: Simd(RawPtr, n)).$gt(others :: Simd(RawPtr, n)) :: Simd(Boolean, n):
+  prim.icmp_ugt(ptrs, others)
+
+method (ptrs :: Simd(RawPtr, n)).$ge(others :: Simd(RawPtr, n)) :: Simd(Boolean, n):
+  prim.icmp_uge(ptrs, others)
 
 //==============================================================================
 // `malloc` aligns its result for any object that fits in it, up to an
@@ -250,6 +420,10 @@ method (specl φ && PtrTo(α)).from_raw(raw :: RawPtr) :: φ:
   when ub.checked | check_align(raw, α.byte_align)
   .{raw}
 
+method (specl Simd(PtrTo(α), n) as φ).from_raw(raws :: Simd(RawPtr, n)) :: φ:
+  when ub.checked | check_align(raws, α.byte_align)
+  prim.retype(raws, ~to: φ)
+
 //==============================================================================
 property (specl PtrTo(_) as φ).null :: φ:
   .{.null}
@@ -257,12 +431,24 @@ property (specl PtrTo(_) as φ).null :: φ:
 property (ptr :: PtrTo(_)).is_null :: Boolean:
   ptr.raw.is_null
 
+property (specl Simd(PtrTo(_) as α, _) as φ).null :: φ:
+  α.null
+
+property (ptrs :: Simd(PtrTo(_), n)).is_null :: Simd(Boolean, n):
+  ptrs.raw.is_null
+
 //==============================================================================
 property (ptr :: PtrTo(_)).raw :: RawPtr:
   ptr.$ptr_raw
 
 property (inout ptr :: φ && PtrTo(_)).raw := (new_raw :: RawPtr):
   ptr := φ.from_raw(new_raw)
+
+property (ptrs :: Simd(PtrTo(_), n)).raw :: Simd(RawPtr, n):
+  prim.retype(ptrs, ~to: Simd(RawPtr, n))
+
+property (inout ptrs :: Simd(PtrTo(_), n) as φ).raw := (new_raws :: Simd(RawPtr, n)):
+  ptrs := φ.from_raw(new_raws)
 
 //==============================================================================
 method (ptr :: PtrTo(_)).$to_rhombus():
@@ -284,6 +470,18 @@ method (ptr :: PtrTo(!Erased as α) as φ).$add(specl offset :: int) :: φ:
   .{ptr.raw + offset * α.byte_stride}
 
 //==============================================================================
+method (ptrs :: Simd(PtrTo(!Erased as α), n) as φ).$add(offsets :: Simd(UInt(_), n)) :: φ:
+  let offsets = Simd(USize, n).cast_exact(offsets)
+  prim.retype(ptrs.raw + offsets * α.byte_stride, ~to: φ)
+
+method (ptrs :: Simd(PtrTo(!Erased as α), n) as φ).$add(offsets :: Simd(Int(_), n)) :: φ:
+  let offsets = Simd(ISize, n).cast_exact(offsets)
+  prim.retype(ptrs.raw + offsets * α.byte_stride, ~to: φ)
+
+method (ptrs :: Simd(PtrTo(!Erased as α), n) as φ).$add(specl offset :: int) :: φ:
+  prim.retype(ptrs.raw + offset * α.byte_stride, ~to: φ)
+
+//==============================================================================
 method (ptr :: PtrTo(!Erased as α) as φ).$add_unchecked(offset :: Int(_)) :: φ:
   .{ptr.raw +! ISize.cast_exact_unchecked(offset) *! α.byte_stride}
 
@@ -294,11 +492,28 @@ method (ptr :: PtrTo(!Erased as α) as φ).$add_unchecked(specl offset :: int) :
   .{ptr.raw +! offset * α.byte_stride}
 
 //==============================================================================
+method (ptrs :: Simd(PtrTo(!Erased as α), n) as φ).$add_unchecked(offsets :: Simd(Int(_), n)) :: φ:
+  prim.retype(ptrs.raw +! Simd(ISize, n).cast_exact_unchecked(offsets) *! α.byte_stride, ~to: φ)
+
+method (ptrs :: Simd(PtrTo(!Erased as α), n) as φ).$add_unchecked(offsets :: Simd(UInt(_), n)) :: φ:
+  prim.retype(ptrs.raw +! Simd(USize, n).cast_exact_unchecked(offsets) *! α.byte_stride, ~to: φ)
+
+method (ptrs :: Simd(PtrTo(!Erased as α), n) as φ).$add_unchecked(specl offset :: int) :: φ:
+  prim.retype(ptrs.raw +! offset * α.byte_stride, ~to: φ)
+
+//==============================================================================
 method (ptr :: PtrTo(!Erased as α) as φ).$add_wrap(offset :: BinaryInteger) :: φ:
   .{ptr.raw +% ISize.cast_wrap(offset) *% α.byte_stride}
 
 method (ptr :: PtrTo(!Erased as α) as φ).$add_wrap(specl offset :: int) :: φ:
   .{ptr.raw +% offset * α.byte_stride}
+
+//==============================================================================
+method (ptrs :: Simd(PtrTo(!Erased as α), n) as φ).$add_wrap(offsets :: Simd(BinaryInteger, n)) :: φ:
+  prim.retype(ptrs.raw +% Simd(ISize, n).cast_wrap(offsets) *% α.byte_stride, ~to: φ)
+
+method (ptrs :: Simd(PtrTo(!Erased as α), n) as φ).$add_wrap(specl offset :: int) :: φ:
+  prim.retype(ptrs.raw +% offset * α.byte_stride, ~to: φ)
 
 //==============================================================================
 method (ptr :: PtrTo(!Erased) as φ).$sub(amount :: BinaryInteger) :: φ:
@@ -308,6 +523,13 @@ method (ptr :: PtrTo(!Erased) as φ).$sub(specl amount :: int) :: φ:
   ptr + (-amount)
 
 //==============================================================================
+method (ptrs :: Simd(PtrTo(!Erased), n) as φ).$sub(amounts :: Simd(BinaryInteger, n)) :: φ:
+  ptrs + (- Simd(ISize, n).cast_exact(amounts))
+
+method (ptrs :: Simd(PtrTo(!Erased), n) as φ).$sub(specl amount :: int) :: φ:
+  ptrs + (-amount)
+
+//==============================================================================
 method (ptr :: PtrTo(!Erased) as φ).$sub_unchecked(amount :: BinaryInteger) :: φ:
   ptr +! (-! ISize.cast_exact_unchecked(amount))
 
@@ -315,11 +537,47 @@ method (ptr :: PtrTo(!Erased) as φ).$sub_unchecked(specl amount :: int) :: φ:
   ptr +! (-amount)
 
 //==============================================================================
+method (ptrs :: Simd(PtrTo(!Erased), n) as φ).$sub_unchecked(amounts :: Simd(BinaryInteger, n)) :: φ:
+  ptrs +! (-! Simd(ISize, n).cast_exact_unchecked(amounts))
+
+method (ptrs :: Simd(PtrTo(!Erased), n) as φ).$sub_unchecked(specl amount :: int) :: φ:
+  ptrs +! (-amount)
+
+//==============================================================================
 method (ptr :: PtrTo(!Erased) as φ).$sub_wrap(amount :: BinaryInteger) :: φ:
   ptr +% (-% ISize.cast_wrap(amount))
 
 method (ptr :: PtrTo(!Erased) as φ).$sub_wrap(specl amount :: int) :: φ:
   ptr +% (-amount)
+
+//==============================================================================
+method (ptrs :: Simd(PtrTo(!Erased), n) as φ).$sub_wrap(amounts :: Simd(BinaryInteger, n)) :: φ:
+  ptrs +% (-% Simd(ISize, n).cast_wrap(amounts))
+
+method (ptrs :: Simd(PtrTo(!Erased), n) as φ).$sub_wrap(specl amount :: int) :: φ:
+  ptrs +% (-amount)
+
+//==============================================================================
+// Offsetting a `Simd` of pointers by a scalar broadcasts the scalar, and
+// offsetting a scalar pointer by a `Simd` broadcasts the pointer.
+global_defn.macro 'broadcast_offset_ops:
+                     $(op_name :: Group)
+                     ...':
+  'method (ptrs :: Simd(RawPtr || PtrTo(!Erased), n) as φ). $op_name(offset :: BinaryInteger as β) :: φ:
+     ptrs. $op_name(offset :: Simd(β, n))
+   ...
+
+   method (ptr :: (RawPtr || PtrTo(!Erased)) as α). $op_name(offsets :: Simd(BinaryInteger, n)) :: Simd(α, n):
+     (ptr :: Simd(α, n)). $op_name(offsets)
+   ...'
+
+broadcast_offset_ops:
+  $add
+  $add_unchecked
+  $add_wrap
+  $sub
+  $sub_unchecked
+  $sub_wrap
 
 //==============================================================================
 method (ptr :: PtrTo(!Erased as α) as φ).$sub(other :: φ) :: ISize:
@@ -341,6 +599,25 @@ method (ptr :: PtrTo(!Erased as α) as φ).$sub_wrap(other :: φ) :: ISize:
   (ptr.raw -% other.raw) /← α.byte_stride
 
 //==============================================================================
+method (ptrs :: Simd(PtrTo(!Erased as α), n) as φ).$sub(others :: φ) :: Simd(ISize, n):
+  cond
+  | ub.allowed:
+      ptrs -! others
+  | ub.suppressed:
+      ptrs -% others
+  | ub.checked:
+      let bytes = ptrs.raw - others.raw
+      unless (bytes %← α.byte_stride == 0).all()
+      | panic("pointer difference is not a multiple of the element stride")
+      bytes /← α.byte_stride
+
+method (ptrs :: Simd(PtrTo(!Erased as α), n) as φ).$sub_unchecked(others :: φ) :: Simd(ISize, n):
+  prim.sdiv_exact(ptrs.raw -! others.raw, α.byte_stride :: Simd(ISize, n))
+
+method (ptrs :: Simd(PtrTo(!Erased as α), n) as φ).$sub_wrap(others :: φ) :: Simd(ISize, n):
+  (ptrs.raw -% others.raw) /← α.byte_stride
+
+//==============================================================================
 method (ptr :: φ && PtrTo(α)).$eq(other :: φ) :: Boolean:
   ptr.raw == other.raw
 
@@ -360,6 +637,25 @@ method (ptr :: φ && PtrTo(α)).$ge(other :: φ) :: Boolean:
   ptr.raw ≥ other.raw
 
 //==============================================================================
+method (ptrs :: Simd(PtrTo(_), n) as φ).$eq(others :: φ) :: Simd(Boolean, n):
+  ptrs.raw == others.raw
+
+method (ptrs :: Simd(PtrTo(_), n) as φ).$ne(others :: φ) :: Simd(Boolean, n):
+  ptrs.raw != others.raw
+
+method (ptrs :: Simd(PtrTo(_), n) as φ).$lt(others :: φ) :: Simd(Boolean, n):
+  ptrs.raw < others.raw
+
+method (ptrs :: Simd(PtrTo(_), n) as φ).$le(others :: φ) :: Simd(Boolean, n):
+  ptrs.raw ≤ others.raw
+
+method (ptrs :: Simd(PtrTo(_), n) as φ).$gt(others :: φ) :: Simd(Boolean, n):
+  ptrs.raw > others.raw
+
+method (ptrs :: Simd(PtrTo(_), n) as φ).$ge(others :: φ) :: Simd(Boolean, n):
+  ptrs.raw ≥ others.raw
+
+//==============================================================================
 // Dereferencing goes through `RawPtr.load` and `RawPtr.store`, which check
 // alignment under the `check` policy. A typed pointer should already be
 // aligned, but nothing prevents constructing a misaligned one yet: its
@@ -370,12 +666,35 @@ method (ptr :: PtrTo(α)).$index_read() :: α:
 method (ptr :: PtrTo(α)).$index_read(idx :: Integral) :: α:
   (ptr + idx)[]
 
+// A `Simd` index offsets a scalar pointer lanewise, so the result is a `Simd`
+// of the lanes' elements.
+method (ptr :: PtrTo(α)).$index_read(idxs :: Simd(BinaryInteger, n)) :: Simd(α, n):
+  (ptr + idxs)[]
+
+method (ptrs :: Simd(PtrTo(α), n)).$index_read() :: Simd(α, n):
+  ptrs.raw.load(α)
+
+method (ptrs :: Simd(PtrTo(α), n)).$index_read(idx :: Integral || Simd(BinaryInteger, n)) :: Simd(α, n):
+  (ptrs + idx)[]
+
 //==============================================================================
 method (ptr :: PtrMut(α)).$index_write(value :: α) :: Void:
   ptr.raw.store(value)
 
 method (ptr :: PtrMut(α)).$index_write(idx :: Integral, value :: α) :: Void:
   (ptr + idx)[] := value
+
+method (ptr :: PtrMut(α)).$index_write(idxs :: Simd(BinaryInteger, n), values :: Simd(α, n)) :: Void:
+  (ptr + idxs)[] := values
+
+method (ptrs :: Simd(PtrMut(α), n)).$index_write(values :: Simd(α, n)) :: Void:
+  ptrs.raw.store(values)
+
+method (ptrs :: Simd(PtrMut(α), n)).$index_write(
+  idx :: Integral || Simd(BinaryInteger, n),
+  values :: Simd(α, n),
+) :: Void:
+  (ptrs + idx)[] := values
 
 //==============================================================================
 method (specl PtrMut(!Erased as α)).alloc() :: PtrMut(α):

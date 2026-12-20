@@ -90,6 +90,12 @@
 }
 
 @doc(
+  coercion (src :: Simd(PtrMut(α), n)) :: Simd(Ptr(α), n)
+
+  coercion (src :: Simd(PtrTo(_), n)) :: Simd(RawPtr, n)
+){}
+
+@doc(
   unify(Simd(α, n), (Simd.Scalar || Specl(_)) as β):
     Simd(unify(α, β), n)
 
@@ -147,6 +153,81 @@
 }
 
 @doc(
+  method (lhs :: Simd(Bitwise || FloatingPoint, n) as α).$eq(rhs :: α) :: Simd(Boolean, n)
+  method (lhs :: Simd(Bitwise || FloatingPoint, n) as α).$ne(rhs :: α) :: Simd(Boolean, n)
+  method (lhs :: Simd(BinaryInteger || FloatingPoint, n) as α).$lt(rhs :: α) :: Simd(Boolean, n)
+  method (lhs :: Simd(BinaryInteger || FloatingPoint, n) as α).$gt(rhs :: α) :: Simd(Boolean, n)
+  method (lhs :: Simd(BinaryInteger || FloatingPoint, n) as α).$le(rhs :: α) :: Simd(Boolean, n)
+  method (lhs :: Simd(BinaryInteger || FloatingPoint, n) as α).$ge(rhs :: α) :: Simd(Boolean, n)
+){}
+
+@doc(
+  method (lhs :: Simd(FloatingPoint, _) as α).$pow(rhs :: α) :: α
+  method (a :: Simd(FloatingPoint, _) as α).$mul_add(b :: α, c :: α) :: α
+  method (x :: Simd(FloatingPoint, _) as α).$abs() :: α
+  method (x :: Simd(FloatingPoint, _) as α).$floor() :: α
+  method (x :: Simd(FloatingPoint, _) as α).$ceil() :: α
+  method (x :: Simd(FloatingPoint, _) as α).$trunc() :: α
+  method (x :: Simd(FloatingPoint, _) as α).$round() :: α
+  method (x :: Simd(FloatingPoint, _) as α).$sqrt() :: α
+  method (x :: Simd(FloatingPoint, _) as α).$exp() :: α
+  method (x :: Simd(FloatingPoint, _) as α).$sin() :: α
+  method (x :: Simd(FloatingPoint, _) as α).$cos() :: α
+  method (x :: Simd(FloatingPoint, _) as α).$tan() :: α
+  method (x :: Simd(FloatingPoint, _) as α).$asin() :: α
+  method (x :: Simd(FloatingPoint, _) as α).$acos() :: α
+){}
+
+@doc(
+  method (lhs :: Simd(BinaryInteger, n) as α)
+    .$shl(rhs :: Integral || Simd(BinaryInteger, n)) :: α
+  method (lhs :: Simd(BinaryInteger, n) as α)
+    .$shr(rhs :: Integral || Simd(BinaryInteger, n)) :: α
+
+  method (lhs :: Simd(BinaryInteger, n) as α)
+    .$shl_wrap(rhs :: Integral || Simd(BinaryInteger, n)) :: α
+  method (lhs :: Simd(BinaryInteger, n) as α)
+    .$shr_wrap(rhs :: Integral || Simd(BinaryInteger, n)) :: α
+
+  method (lhs :: Simd(BinaryInteger, n) as α)
+    .$shl_unchecked(rhs :: Integral || Simd(BinaryInteger, n)) :: α
+  method (lhs :: Simd(BinaryInteger, n) as α)
+    .$shr_unchecked(rhs :: Integral || Simd(BinaryInteger, n)) :: α
+
+  method (lhs :: BinaryInteger as α)
+    .$shl(rhs :: Simd(BinaryInteger, n)) :: Simd(α, n)
+  method (lhs :: BinaryInteger as α)
+    .$shr(rhs :: Simd(BinaryInteger, n)) :: Simd(α, n)
+  method (lhs :: BinaryInteger as α)
+    .$shl_wrap(rhs :: Simd(BinaryInteger, n)) :: Simd(α, n)
+  method (lhs :: BinaryInteger as α)
+    .$shr_wrap(rhs :: Simd(BinaryInteger, n)) :: Simd(α, n)
+  method (lhs :: BinaryInteger as α)
+    .$shl_unchecked(rhs :: Simd(BinaryInteger, n)) :: Simd(α, n)
+  method (lhs :: BinaryInteger as α)
+    .$shr_unchecked(rhs :: Simd(BinaryInteger, n)) :: Simd(α, n)
+){}
+
+@doc(
+  method (specl Simd(BinaryInteger, n) as δ)
+    .cast_exact(src :: Integral || Simd(BinaryInteger, n)) :: δ
+
+  method (specl Simd(BinaryInteger, n) as δ)
+    .cast_exact_unchecked(src :: BinaryInteger || Simd(BinaryInteger, n)) :: δ
+
+  method (specl Simd(BinaryInteger, n) as δ)
+    .cast_wrap(src :: Integral || Simd(BinaryInteger, n)) :: δ
+){}
+
+@doc(
+  method (specl Simd(FloatingPoint, n) as δ)
+    .cast(src :: FloatingPoint || Integral || Simd(FloatingPoint || BinaryInteger, n)) :: δ
+
+  method (specl Simd(BinaryInteger, n) as δ)
+    .cast_sat(src :: FloatingPoint || Simd(FloatingPoint, n)) :: δ
+){}
+
+@doc(
   method (smd :: Simd(Bitwise as α, _)).reduce_and() :: α
   method (smd :: Simd(Bitwise as α, _)).reduce_or() :: α
   method (smd :: Simd(Bitwise as α, _)).reduce_xor() :: α
@@ -168,13 +249,164 @@
 }
 
 @doc(
-  method (ptrs :: Simd(RawPtr, n) as φ).$add_wrap(
-    offsets :: Simd(BinaryInteger, n),
-  ) :: φ
+  method (test :: Simd(Boolean, n)).select(then :: τ, else :: ε) :: α:
+    ~where Simd(_, n) as α = unify(τ, ε)
 
-  method (ptrs :: Simd(PtrTo(!Erased as α), n) as φ).$add_wrap(
-    offsets :: Simd(BinaryInteger, n),
-  ) :: φ
+  method (test :: Simd(Boolean, n)).select(then :: τ, else :: ε) :: Simd(α, n):
+    ~where Simd.Scalar as α = unify(τ, ε)
+){}
+
+@doc(
+  property (specl Simd(RawPtr || PtrTo(_), _) as φ).null :: φ
+
+  property (ptrs :: Simd(RawPtr || PtrTo(_), n)).is_null :: Simd(Boolean, n)
+){}
+
+@doc(
+  method (ptrs :: Simd(RawPtr, n)).load(specl α :: Simd.Scalar) :: Simd(α, n)
+
+  method (ptrs :: Simd(RawPtr, n)).load(
+    specl α :: Simd.Scalar,
+    specl align :: alignment,
+  ) :: Simd(α, n)
+
+  method (ptrs :: Simd(RawPtr, n)).store(values :: Simd(α, n)) :: Void
+
+  method (ptrs :: Simd(RawPtr, n)).store(
+    values :: Simd(_, n),
+    specl align :: alignment,
+  ) :: Void
+){}
+
+@doc(
+  method (ptrs :: Simd(RawPtr, n))
+    .$add(offset :: Integral || Simd(BinaryInteger, n)) :: Simd(RawPtr, n)
+  method (ptrs :: Simd(RawPtr, n))
+    .$sub(amount :: Integral || Simd(BinaryInteger, n)) :: Simd(RawPtr, n)
+
+  method (ptrs :: Simd(RawPtr, n))
+    .$add_unchecked(offset :: Integral || Simd(BinaryInteger, n)) :: Simd(RawPtr, n)
+  method (ptrs :: Simd(RawPtr, n))
+    .$sub_unchecked(amount :: Integral || Simd(BinaryInteger, n)) :: Simd(RawPtr, n)
+
+  method (ptrs :: Simd(RawPtr, n))
+    .$add_wrap(offset :: Integral || Simd(BinaryInteger, n)) :: Simd(RawPtr, n)
+  method (ptrs :: Simd(RawPtr, n))
+    .$sub_wrap(amount :: Integral || Simd(BinaryInteger, n)) :: Simd(RawPtr, n)
+
+  method (ptr :: RawPtr).$add(offsets :: Simd(BinaryInteger, n)) :: Simd(RawPtr, n)
+  method (ptr :: RawPtr).$sub(amounts :: Simd(BinaryInteger, n)) :: Simd(RawPtr, n)
+  method (ptr :: RawPtr).$add_unchecked(offsets :: Simd(BinaryInteger, n)) :: Simd(RawPtr, n)
+  method (ptr :: RawPtr).$sub_unchecked(amounts :: Simd(BinaryInteger, n)) :: Simd(RawPtr, n)
+  method (ptr :: RawPtr).$add_wrap(offsets :: Simd(BinaryInteger, n)) :: Simd(RawPtr, n)
+  method (ptr :: RawPtr).$sub_wrap(amounts :: Simd(BinaryInteger, n)) :: Simd(RawPtr, n)
+){}
+
+@doc(
+  method (ptrs :: Simd(RawPtr, n)).$sub(others :: Simd(RawPtr, n)) :: Simd(ISize, n)
+
+  method (ptrs :: Simd(RawPtr, n))
+    .$sub_unchecked(others :: Simd(RawPtr, n)) :: Simd(ISize, n)
+
+  method (ptrs :: Simd(RawPtr, n))
+    .$sub_wrap(others :: Simd(RawPtr, n)) :: Simd(ISize, n)
+){}
+
+@doc(
+  method (ptrs :: Simd(RawPtr, n)).$eq(others :: Simd(RawPtr, n)) :: Simd(Boolean, n)
+  method (ptrs :: Simd(RawPtr, n)).$ne(others :: Simd(RawPtr, n)) :: Simd(Boolean, n)
+  method (ptrs :: Simd(RawPtr, n)).$lt(others :: Simd(RawPtr, n)) :: Simd(Boolean, n)
+  method (ptrs :: Simd(RawPtr, n)).$le(others :: Simd(RawPtr, n)) :: Simd(Boolean, n)
+  method (ptrs :: Simd(RawPtr, n)).$gt(others :: Simd(RawPtr, n)) :: Simd(Boolean, n)
+  method (ptrs :: Simd(RawPtr, n)).$ge(others :: Simd(RawPtr, n)) :: Simd(Boolean, n)
+){}
+
+@doc(
+  method (specl Simd(PtrTo(α), n) as φ).from_raw(raws :: Simd(RawPtr, n)) :: φ
+){}
+
+@doc(
+  property (ptrs :: Simd(PtrTo(_), n)).raw :: Simd(RawPtr, n)
+
+  property (inout ptrs :: Simd(PtrTo(_), n))
+    .raw := (new_raws :: Simd(RawPtr, n))
+){}
+
+@doc(
+  method (ptrs :: Simd(PtrTo(!Erased), n) as φ)
+    .$add(offset :: Integral || Simd(BinaryInteger, n)) :: φ
+  method (ptrs :: Simd(PtrTo(!Erased), n) as φ)
+    .$sub(amount :: Integral || Simd(BinaryInteger, n)) :: φ
+
+  method (ptrs :: Simd(PtrTo(!Erased), n) as φ)
+    .$add_unchecked(offset :: Integral || Simd(BinaryInteger, n)) :: φ
+  method (ptrs :: Simd(PtrTo(!Erased), n) as φ)
+    .$sub_unchecked(amount :: Integral || Simd(BinaryInteger, n)) :: φ
+
+  method (ptrs :: Simd(PtrTo(!Erased), n) as φ)
+    .$add_wrap(offset :: Integral || Simd(BinaryInteger, n)) :: φ
+  method (ptrs :: Simd(PtrTo(!Erased), n) as φ)
+    .$sub_wrap(amount :: Integral || Simd(BinaryInteger, n)) :: φ
+
+  method (ptr :: PtrTo(!Erased) as φ).$add(offsets :: Simd(BinaryInteger, n)) :: Simd(φ, n)
+  method (ptr :: PtrTo(!Erased) as φ).$sub(amounts :: Simd(BinaryInteger, n)) :: Simd(φ, n)
+  method (ptr :: PtrTo(!Erased) as φ)
+    .$add_unchecked(offsets :: Simd(BinaryInteger, n)) :: Simd(φ, n)
+  method (ptr :: PtrTo(!Erased) as φ)
+    .$sub_unchecked(amounts :: Simd(BinaryInteger, n)) :: Simd(φ, n)
+  method (ptr :: PtrTo(!Erased) as φ)
+    .$add_wrap(offsets :: Simd(BinaryInteger, n)) :: Simd(φ, n)
+  method (ptr :: PtrTo(!Erased) as φ)
+    .$sub_wrap(amounts :: Simd(BinaryInteger, n)) :: Simd(φ, n)
+){}
+
+@doc(
+  method (ptrs :: Simd(PtrTo(!Erased), n) as φ).$sub(others :: φ) :: Simd(ISize, n)
+
+  method (ptrs :: Simd(PtrTo(!Erased), n) as φ).$sub_unchecked(others :: φ) :: Simd(ISize, n)
+
+  method (ptrs :: Simd(PtrTo(!Erased), n) as φ).$sub_wrap(others :: φ) :: Simd(ISize, n)
+){}
+
+@doc(
+  method (ptrs :: Simd(PtrTo(α), n)).$index_read() :: Simd(α, n)
+
+  method (ptrs :: Simd(PtrTo(α), n))
+    .$index_read(idx :: Integral || Simd(BinaryInteger, n)) :: Simd(α, n)
+
+  method (ptr :: PtrTo(α)).$index_read(idxs :: Simd(BinaryInteger, n)) :: Simd(α, n)
+
+  method (ptrs :: Simd(PtrMut(α), n)).$index_write(values :: Simd(α, n)) :: Void
+
+  method (ptrs :: Simd(PtrMut(α), n)).$index_write(
+    idx :: Integral || Simd(BinaryInteger, n),
+    values :: Simd(α, n),
+  ) :: Void
+
+  method (ptr :: PtrMut(α)).$index_write(
+    idxs :: Simd(BinaryInteger, n),
+    values :: Simd(α, n),
+  ) :: Void
+){}
+
+@doc(
+  method (s :: SliceOf(α))
+    .$index_read(idxs :: Simd(BinaryInteger, n)) :: Simd(α, n)
+
+  method (s :: SliceMut(α))
+    .$index_write(
+      idxs :: Simd(BinaryInteger, n),
+      vals :: CoercesTo(Simd(α, n)),
+    ) :: Void
+){}
+
+@doc(
+  method (ptrs :: Simd(PtrTo(_), n) as φ).$eq(others :: φ) :: Simd(Boolean, n)
+  method (ptrs :: Simd(PtrTo(_), n) as φ).$ne(others :: φ) :: Simd(Boolean, n)
+  method (ptrs :: Simd(PtrTo(_), n) as φ).$lt(others :: φ) :: Simd(Boolean, n)
+  method (ptrs :: Simd(PtrTo(_), n) as φ).$le(others :: φ) :: Simd(Boolean, n)
+  method (ptrs :: Simd(PtrTo(_), n) as φ).$gt(others :: φ) :: Simd(Boolean, n)
+  method (ptrs :: Simd(PtrTo(_), n) as φ).$ge(others :: φ) :: Simd(Boolean, n)
 ){}
 
 @section{Sparse Vectors}

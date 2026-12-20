@@ -77,11 +77,26 @@ method (s :: SliceMut(α)).$index_write(i :: Integral, val :: CoercesTo(α)) :: 
   range_check(s, i)
   s.ptr[i] := val
 
+// A `Simd` index reads or writes the element at each lane's index.
+method (s :: SliceOf(α)).$index_read(idxs :: Simd(BinaryInteger, n)) :: Simd(α, n):
+  range_check(s, idxs)
+  s.ptr[idxs]
+
+method (s :: SliceMut(α)).$index_write(
+  idxs :: Simd(BinaryInteger, n),
+  vals :: CoercesTo(Simd(α, n)),
+) :: Void:
+  range_check(s, idxs)
+  s.ptr[idxs] := vals
+
 fun range_check
 | (s :: AnySlice, specl i :: neg_int):
     specl.error("negative slice index")
 | (s :: AnySlice, i :: Integral):
     unless ub.allowed || i ∈ s.indices
+    | panic("slice index out of bounds")
+| (s :: AnySlice, idxs :: Simd(BinaryInteger, _)):
+    unless ub.allowed || (idxs ∈ s.indices).all()
     | panic("slice index out of bounds")
 
 //==============================================================================

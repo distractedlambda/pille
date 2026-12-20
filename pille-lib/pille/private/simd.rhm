@@ -47,6 +47,12 @@ coercion (src :: Simd(Int(w), n)) :: δ && Simd(Double, n):
   ~when w ≤ 53
   prim.sitofp(src, ~to: δ)
 
+coercion (src :: Simd(PtrMut(α), n)) :: Simd(Ptr(α), n) as δ:
+  prim.retype(src, ~to: δ)
+
+coercion (src :: Simd(PtrTo(_), n)) :: Simd(RawPtr, n) as δ:
+  prim.retype(src, ~to: δ)
+
 //==============================================================================
 unify(Simd(α, n), (Simd.Scalar || Specl(_)) as β):
   Simd(unify(α, β), n)
@@ -83,19 +89,14 @@ method (smd :: Simd(Boolean, n)).parity() :: Boolean:
   smd.reduce_xor()
 
 //==============================================================================
-method (ptrs :: Simd(RawPtr, n) as φ).$add_wrap(offsets :: Simd(BinaryInteger, n)) :: φ:
-  let offsets = Simd(ISize, n).cast_wrap(offsets)
-  prim.ptradd(ptrs, offsets)
-
-method (ptrs :: Simd(PtrTo(!Erased as α), n) as φ).$add_wrap(offsets :: Simd(BinaryInteger, n)) :: φ:
-  let offsets = Simd(ISize, n).cast_wrap(offsets)
-  let offsets = offsets *% α.byte_stride
-  prim.ptradd(ptrs, offsets)
-
-//==============================================================================
 method (tst :: Simd(Boolean, n)).select(thn :: α, els :: β) :: γ:
   ~where γ && Simd(_, n) = unify(α, β)
   prim.select(tst, thn :: γ, els :: γ)
+
+// Scalar branches are broadcast.
+method (tst :: Simd(Boolean, n)).select(thn :: α, els :: β) :: Simd(γ, n):
+  ~where Simd.Scalar as γ = unify(α, β)
+  prim.select(tst, thn :: Simd(γ, n), els :: Simd(γ, n))
 
 //==============================================================================
 unique_member sparse_data

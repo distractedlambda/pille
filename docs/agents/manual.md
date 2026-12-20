@@ -33,6 +33,12 @@ only if some file reaches it with `@include_section`, and it must sit under a
 | `lang/basic_types/*.scrbl` | one file per type family: `control` (`Void`, `Never`), `specl`, `boolean`, `integer`, `float`, `complex`, `tuple`, `range`, `simd`, `pointer` (also slices, allocation, `Erased`, `alignment`, `byte_*`), `init_expr` | the matching `private/*.rhm` |
 | `hosted.scrbl` | `hosted.pille`, `hosted.Panic`, `hosted.configure_jit`, `hosted.UbPolicy` | `hosted.rhm`, `in_rhombus.rhm` |
 
+The other `basic_types` pages describe scalars only. Every operation on or with
+a `Simd` goes in `simd.scrbl`, including the ones defined in the element type's
+module (`Simd` shifts and casts in `int.rhm`, gathers in `pointer.rhm`, a slice
+indexed by a `Simd` in `slice.rhm`), so a `Simd` counterpart of a scalar
+operation doesn't make that type's page incomplete.
+
 ## Entry kinds
 
 An entry is `@doc(signature ...){prose}`. Several signatures in one `@doc`

@@ -158,10 +158,39 @@ method (specl FloatingPoint as δ).cast(specl src :: int) :: δ:
       math.inexact(src))
 
 //==============================================================================
+// A cast to a `Simd` type casts each lane of a `Simd` with as many lanes, or
+// casts a scalar or `Specl` to the element type and broadcasts the result.
+method (specl Simd(FloatingPoint as ε, _) as δ).cast(src :: FloatingPoint || Integral) :: δ:
+  ε.cast(src)
+
+method (specl Simd(FloatingPoint, n) as δ).cast(src :: Simd(FloatingPoint, n) as σ) :: δ:
+  cond
+  | σ coerces_to δ:
+      src
+  | ~else:
+      prim.fptrunc(src, ~to: δ)
+
+method (specl Simd(FloatingPoint, n) as δ).cast(src :: Simd(Int(_), n)) :: δ:
+  prim.sitofp(src, ~to: δ)
+
+method (specl Simd(FloatingPoint, n) as δ).cast(src :: Simd(UInt(_), n)) :: δ:
+  prim.uitofp(src, ~to: δ)
+
+//==============================================================================
 method (specl Int(_) as δ).cast_sat(src :: FloatingPoint) :: δ:
   prim.fptosi_sat(src, ~to: δ)
 
 method (specl UInt(_) as δ).cast_sat(src :: FloatingPoint) :: δ:
+  prim.fptoui_sat(src, ~to: δ)
+
+//==============================================================================
+method (specl Simd(BinaryInteger as ε, _) as δ).cast_sat(src :: FloatingPoint) :: δ:
+  ε.cast_sat(src)
+
+method (specl Simd(Int(_), n) as δ).cast_sat(src :: Simd(FloatingPoint, n)) :: δ:
+  prim.fptosi_sat(src, ~to: δ)
+
+method (specl Simd(UInt(_), n) as δ).cast_sat(src :: Simd(FloatingPoint, n)) :: δ:
   prim.fptoui_sat(src, ~to: δ)
 
 //==============================================================================
