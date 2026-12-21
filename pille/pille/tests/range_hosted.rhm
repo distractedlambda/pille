@@ -1,0 +1,108 @@
+#lang rhombus/static
+
+import:
+  pille/hosted
+  pille/in_rhombus open
+
+// See also `range.rhm`, which tests the rest. These checks look at panic
+// messages, at why concretization fails, and at syntax errors, which a
+// testsuite can't.
+
+hosted.configure_jit(~ub_policy: #'check)
+
+// Syntax errors happen while a module is expanded, so each check declares a
+// fresh module with `eval`.
+fun declare(body :: Syntax):
+  parameterize { Evaluator.current: Evaluator.make_rhombus() }:
+    eval('module m ~lang pille/testsuite:
+            test:
+              $body')
+
+//==============================================================================
+// Steps
+
+check:
+  hosted.pille(step :: Int(32) = 0):
+    0..10 ~step step
+    #void
+  ~throws "non-positive range step"
+
+check:
+  hosted.pille(step :: Int(32) = -2):
+    (0 :: Int(32)).. ~step step
+    #void
+  ~throws "non-positive range step"
+
+check:
+  hosted.pille(step :: UInt(32) = 0):
+    ..(10 :: UInt(32)) ~step step
+    #void
+  ~throws "non-positive range step"
+
+check:
+  hosted.pille(lo :: Int(32) = 5, hi :: Int(32) = 4):
+    lo..hi ~step 1
+    #void
+  ~throws "inverted range"
+
+check:
+  hosted.pille:
+    for (i ∈ RangeStep(Int(8)){-128, 127, -1}):
+      #void
+    #void
+  ~throws "integer overflow or underflow"
+
+check:
+  hosted.pille:
+    0..10 ~step 0
+    #void
+  ~throws "non-positive range step"
+
+check:
+  hosted.pille:
+    (0 :: Int(32)).. ~step -2
+    #void
+  ~throws "non-positive range step"
+
+check:
+  hosted.pille:
+    ..(10 :: Int(32)) ~step 0
+    #void
+  ~throws "non-positive range step"
+
+check:
+  hosted.pille(x :: Int(32) = 4):
+    x ∈ ..(10 :: Int(32)) ~step 2
+  ~throws "no applicable overload"
+
+check:
+  hosted.pille:
+    for (i ∈ (0 :: Int(32)).. ~step 2):
+      #void
+    #void
+  ~throws "no applicable overload"
+
+check:
+  hosted.pille(x :: Double = 0.5, lo :: Double = 0.0, hi :: Double = 2.0):
+    x ∈ lo..hi ~step 0.5
+  ~throws "no applicable overload"
+
+//==============================================================================
+// Syntax
+
+check:
+  declare('.. ~step 2')
+  ~throws "a range with a step needs a start or an end"
+
+check:
+  declare('0.. ~step')
+  ~throws "expected a step expression after `~step`"
+
+check:
+  declare('0..10 ~step')
+  ~throws "expected a step expression after `~step`"
+
+check:
+  // The `~step` doesn't follow the end, so it isn't the range's.
+  declare('0..10 == 3 ~step 2')
+  ~throws "misplaced term"

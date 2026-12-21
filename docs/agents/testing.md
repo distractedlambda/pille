@@ -70,9 +70,9 @@ test:
 - A testsuite can't look at a panic's message, at why concretization failed
   (`~expect_concr_fail` passes on any failure, a typo included), or at values
   on the Rhombus side. Use a plain Rhombus test file for that. A feature tested
-  both ways gets a pair of files: `alloc.rhm`, `pointer.rhm`, and `simd.rhm`
-  are testsuites, and `alloc_hosted.rhm`, `pointer_hosted.rhm`, and
-  `simd_hosted.rhm` hold the checks that need Rhombus.
+  both ways gets a pair of files: `alloc.rhm`, `pointer.rhm`, `range.rhm`, and
+  `simd.rhm` are testsuites, and `alloc_hosted.rhm`, `pointer_hosted.rhm`,
+  `range_hosted.rhm`, and `simd_hosted.rhm` hold the checks that need Rhombus.
 - A testsuite also can't see a `Simd`'s lanes except through reductions and
   comparisons. A `Simd` crosses to Rhombus as a list, both as a
   `hosted.pille` argument (`v :: Simd(UInt(8), 4) = [1, 2, 3, 4]`) and as a
@@ -123,6 +123,10 @@ raises "Rhombus interop unsupported".
   to it fail with "no applicable overload". Put definitions before the first
   `hosted.pille`, or call `hosted.configure_jit` after them (`jit_control.rhm`
   tests this, and `pointer_hosted.rhm` relies on it).
+- **Syntax errors** happen while a module is expanded, so a plain file
+  checks them by declaring a fresh module with `eval`, under a fresh
+  `Evaluator.make_rhombus()`, and `~throws` (`declare` in `priority.rhm` and
+  `range_hosted.rhm`).
 - Plain files use `PILLE_UB_POLICY` unless they pick a policy themselves.
   To cover several policies in one file, call
   `hosted.configure_jit(~ub_policy: #'suppress)` (etc.) before each section,

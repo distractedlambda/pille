@@ -38,9 +38,38 @@
 ){}
 
 @doc(
+  struct RangeStep(α :: type):
+    start :: α
+    end :: α
+    step :: α
+
+  method (rng :: RangeStep(BinaryInteger)).$contains(val):
+    ~transparent
+    (val ≥ rng.start) ∧ (val < rng.end)
+      ∧ (val %↓ rng.step == rng.start %↓ rng.step)
+){}
+
+@doc(
+  struct RangeStepFrom(α :: type):
+    start :: α
+    step :: α
+
+  method (rng :: RangeStepFrom(BinaryInteger)).$contains(val):
+    ~transparent
+    (val ≥ rng.start) ∧ (val %↓ rng.step == rng.start %↓ rng.step)
+){}
+
+@doc(
+  struct RangeStepTo(α :: type):
+    end :: α
+    step :: α
+){}
+
+@doc(
   ~nonterminal:
     start_expr: expr expr ~space
     end_expr: expr expr ~space
+    step_expr: expr expr ~space
 
   expr.macro '$start_expr .. $end_expr'
 
@@ -49,6 +78,12 @@
   expr.macro '.. $end_expr'
 
   expr.macro '..'
+
+  expr.macro '$start_expr .. $end_expr ~step $step_expr'
+
+  expr.macro '$start_expr .. ~step $step_expr'
+
+  expr.macro '.. $end_expr ~step $step_expr'
 
   operator_order: ~order: enumeration
 ){
@@ -82,6 +117,22 @@
   as sequences (and participate in forms like
   @pille_expr(for)).
 }
+
+@doc(
+  property (rng :: RangeStep(BinaryInteger as α)).$start_index
+    :: RangeIndex(α)
+
+  property (rng :: RangeStep(BinaryInteger as α)).$end_index
+    :: RangeIndex(α)
+
+  method (rng :: RangeStep((Int(w) || UInt(w)) as α))
+    .$next_index(idx :: RangeIndex(α))
+    :: RangeIndex(α)
+
+  method (rng :: RangeStep(BinaryInteger as α))
+    .$index_read(idx :: RangeIndex(α))
+    :: α
+){}
 
 @doc(
   struct RangeIndex(α):

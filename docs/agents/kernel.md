@@ -47,7 +47,7 @@ modules, which a feature module imports as needed:
 | `specl_ops.rhm` | specl `min`, `max`, `specl.error`, and the `.byte_size`, `.byte_align`, `.byte_stride`, `.bit_length` properties |
 | `type_traits.rhm` | `BinaryInteger`, `Bitwise`, `Integral`, `FloatingPoint`, `Erased`, `CoercesTo`, `CoercesFrom` |
 | `unify.rhm` | the specl function `unify(α, β)` |
-| `iter.rhm`, `loop.rhm`, `range.rhm` | `for`, `while`, `..` |
+| `iter.rhm`, `loop.rhm`, `range.rhm` | `for`, `while`, `..` (with `~step`) |
 
 `pille-spmd-lib` is written in the public `#lang pille` instead, so it has no
 `prim`. It has no overloads for slices: inside `spmd`, indexing a slice with a
@@ -269,7 +269,8 @@ for an annotation, "negated sub-binding matches" for a `!` binding.
 ### Macros in Pille's spaces
 
 - `expr.macro` (a Pille expression): `panic.rhm`, `cond.rhm`, the `..`
-  operator in `range.rhm` (with `~order`).
+  operator in `range.rhm` (with `~order`, and a trailing `~step`; see the
+  pitfall about keywords after an operand).
 - `specl_bind.macro` (a pattern):
   `'(Ptr(τ) || PtrMut(τ)) where $α = τ'` (`PtrTo` in `pointer.rhm`).
 - `specl_annot.macro` (an annotation) compiles to a Rhombus predicate:
@@ -357,6 +358,9 @@ same type.
   a plain store with coercion); `x :: T` is `$coerce_to`; `for (x in c)` uses
   `$start_index`, `$end_index`, `$next_index`, `$index_read`, and `<` on the
   indexes; crossing to and from Rhombus uses `$to_rhombus` and `$from_rhombus`.
+  When a step would pass a stepped range's end, its `$next_index` returns the
+  end instead, so its add can't overflow (the comment in `range.rhm` gives the
+  argument).
   `.{a}`, `.(a)`, and `.name` are initializer expressions (`InitExpr`), which
   coercing to a type `T` turns into `$new`, `$call`, or the property on
   `Specl(T)`.
@@ -428,7 +432,10 @@ those make sense. The patterns in use:
    is a defined result under `suppress`.
 4. **Check only under `check`**: `when ub.checked | check_align(raw, α.byte_align)`
    (`pointer.rhm`), `when ub.checked && stop < start | panic("inverted range")`
-   (`range.rhm`).
+   and `when ub.checked && step ≤ 0 | panic("non-positive range step")`
+   (`range.rhm`). Code that uses such a value must stay defined under
+   `suppress` without the check: a stepped range's `∈` and `$next_index` use
+   the managed `%↓` and `+`.
 5. **A weaker operation under `suppress`**, e.g. an unaligned
    `prim.load(α, 1, ptr)` (`pointer.rhm`).
 
@@ -517,6 +524,18 @@ copy the closest existing one. To call a C function, copy `alloc.rhm`'s
   bitwise and evaluate both sides.
 - Plain `.name` selectors are global, so a method named `.len` on your type
   shares a selector with every other `.len`.
+- **A keyword after an operand doesn't always stop
+  `expr_meta.AfterInfixParsed` or `AfterPrefixParsed`.** They parse with the
+  enforester's `stop-on-unbound` flag, but when the operand ends with an
+  identifier that went through the identifier parser (in Pille, a name bound
+  only in specl, such as a pattern's `w` or a `specl.def`), the enforester
+  raises "the identifier is not bound as a macro, and no infix operator appears
+  afterward" before it looks at the flag (`lookup-infix-implicit` in Rhombus's
+  `enforest-lib/enforest/operator.rkt`). `let` names, parameters, and literals
+  are fine. So a macro that takes a trailing keyword splits its tail at the
+  keyword first (`split_at_keyword` in `util/syntax.rhm`), parses the operand
+  from the terms before it, and checks that the parse used them all, as `..`
+  does for `~step`.
 - The same name is often both a specl function and a Pille function (`complex`,
   the generic functions), and `unify` is both a definition form and a specl
   function. Check which space a use is in.

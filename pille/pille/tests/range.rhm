@@ -92,3 +92,233 @@ test:
   for (i ∈ 0..3):
     specl.assert(type_of(i) == UInt(2))
   #void
+
+//==============================================================================
+// Stepped ranges
+
+test:
+  let r = (1 :: Int(8)) .. (300 :: Int(16)) ~step (2 :: Int(32))
+  assert(type_of(r) == RangeStep(Int(32)))
+  assert(r.start == 1)
+  assert(r.end == 300)
+  assert(r.step == 2)
+  let from = (5 :: UInt(8)).. ~step 3
+  assert(type_of(from) == RangeStepFrom(UInt(8)))
+  assert(from.start == 5)
+  assert(from.step == 3)
+  let to = ..(5 :: UInt(8)) ~step 3
+  assert(type_of(to) == RangeStepTo(UInt(8)))
+  assert(to.end == 5)
+  assert(to.step == 3)
+
+test:
+  // The step is parsed as though it followed an infix `..`, so it takes in
+  // the arithmetic after `~step`, and `∈` takes in the whole range.
+  assert((0..10 ~step 1 + 1).step == 2)
+  assert((..10 ~step 1 + 1).step == 2)
+  assert(((1 :: Int(32)).. ~step 1 + 1).step == 2)
+  assert(4 ∈ 0..10 ~step 2)
+  assert(5 ∉ 0..10 ~step 2)
+
+specl.def W: 10
+
+test:
+  // The end can end with a name that's bound only in specl.
+  assert((0..W ~step 2).end == 10)
+  assert((0..1 + W ~step 2).end == 11)
+  assert((..W ~step 2).end == 10)
+
+test:
+  var sum :: Int(32) = 0
+  for (i ∈ 0..10 ~step 3):
+    sum := sum + i
+  assert(sum == 18)
+
+test:
+  for (i ∈ (5 :: Int(32))..5 ~step 2):
+    panic("shouldn't get here")
+
+test:
+  var sum :: Int(32) = 0
+  for (i ∈ (-10 :: Int(32))..10 ~step 4):
+    sum := sum + i
+  assert(sum == -10)
+
+test:
+  // Stepping from the last element would overflow the element type.
+  var count :: Int(32) = 0
+  for (i ∈ (250 :: UInt(8))..(255 :: UInt(8)) ~step 3):
+    count := count + 1
+  assert(count == 2)
+
+test:
+  var count :: Int(32) = 0
+  for (i ∈ (100 :: Int(8))..(127 :: Int(8)) ~step 20):
+    count := count + 1
+  assert(count == 2)
+
+test:
+  // Stepping from the last element lands exactly on the end.
+  var count :: Int(32) = 0
+  for (i ∈ (0 :: UInt(8))..(255 :: UInt(8)) ~step 5):
+    count := count + 1
+  assert(count == 51)
+
+test:
+  // The distance to the end doesn't fit in `Int(8)`.
+  var sum :: Int(32) = 0
+  for (i ∈ (-128 :: Int(8))..(127 :: Int(8)) ~step 100):
+    sum := sum + i
+  assert(sum == -84)
+
+test:
+  // Iterating stops at the end of the shortest sequence.
+  var count :: Int(32) = 0
+  for (i ∈ 0..100 ~step 7, j ∈ 0..3):
+    count := count + 1
+  assert(count == 3)
+
+test:
+  let x :: Int(32) = 6
+  assert(x ∈ 0..10 ~step 3)
+  assert(x ∉ 0..10 ~step 4)
+  // The end is excluded even when it's in phase.
+  assert(x ∉ 0..6 ~step 3)
+  assert(x ∉ 7..20 ~step 1)
+  assert(x ∈ (-6 :: Int(32))..10 ~step 4)
+  assert(x ∉ (-7 :: Int(32))..10 ~step 4)
+  assert(x ∈ (2 :: Int(32)).. ~step 4)
+  assert(x ∉ (3 :: Int(32)).. ~step 4)
+  assert(x ∉ (10 :: Int(32)).. ~step 2)
+
+test:
+  // The distance from the start doesn't fit in `Int(8)`.
+  assert((100 :: Int(8)) ∈ (-100 :: Int(8))..(127 :: Int(8)) ~step 50)
+  assert((101 :: Int(8)) ∉ (-100 :: Int(8))..(127 :: Int(8)) ~step 50)
+  assert((100 :: Int(8)) ∈ (-100 :: Int(8)).. ~step 50)
+  assert((101 :: Int(8)) ∉ (-100 :: Int(8)).. ~step 50)
+
+test:
+  // `∈` is lanewise on a `Simd`.
+  let v = Simd(UInt(8), 4).iota
+  assert((v * 2 ∈ 0..10 ~step 2).all())
+  assert(!(v * 2 + 1 ∈ 0..10 ~step 2).any())
+  assert((v ∈ 0..10 ~step 2).any())
+  assert(!(v ∈ 0..10 ~step 2).all())
+  assert((v * 3 + 1 ∈ (1 :: UInt(8)).. ~step 3).all())
+  assert(!(v * 3 ∈ (1 :: UInt(8)).. ~step 3).any())
+
+test:
+  ~when ub.checked
+  ~expect_panic
+  let step :: Int(32) = 0
+  0..10 ~step step
+  #void
+
+test:
+  ~when ub.checked
+  ~expect_panic
+  let step :: Int(32) = -2
+  (0 :: Int(32)).. ~step step
+  #void
+
+test:
+  ~when ub.checked
+  ~expect_panic
+  let step :: UInt(32) = 0
+  ..(10 :: UInt(32)) ~step step
+  #void
+
+test:
+  ~when ub.checked
+  ~expect_panic
+  let lo :: Int(32) = 5
+  let hi :: Int(32) = 4
+  lo..hi ~step 1
+  #void
+
+test:
+  // Stepping uses the managed `+`, so under `check` it panics on a step that
+  // isn't positive, even in a range that's built directly.
+  ~when ub.checked
+  ~expect_panic
+  for (i ∈ RangeStep(Int(8)){-128, 127, -1}):
+    #void
+  #void
+
+test:
+  // Under `suppress`, building a range checks neither the step nor the
+  // order. A zero step makes the remainders that `∈` compares all 0, so `∈`
+  // only checks the bounds.
+  ~when ub.suppressed
+  let zero :: Int(32) = 0
+  let neg :: Int(32) = -2
+  assert(4 ∈ 0..10 ~step zero)
+  assert(5 ∈ 0..10 ~step zero)
+  assert(10 ∉ 0..10 ~step zero)
+  assert(5 ∈ (0 :: Int(32)).. ~step zero)
+  ..(10 :: Int(32)) ~step zero
+  ..(10 :: Int(32)) ~step neg
+  let lo :: Int(32) = 5
+  let hi :: Int(32) = 4
+  assert(4 ∉ lo..hi ~step 1)
+
+test:
+  // Under `suppress`, a negative step, read as unsigned, exceeds the distance
+  // to the end, so iterating stops after the start. With a step of -1 from
+  // the bottom to the top of `Int(8)`, the two are equal, so the managed `+`
+  // wraps to the end.
+  ~when ub.suppressed
+  let neg :: Int(32) = -2
+  var count :: Int(32) = 0
+  for (i ∈ (0 :: Int(32))..10 ~step neg):
+    count := count + 1
+  assert(count == 1)
+  let neg8 :: Int(8) = -1
+  count := 0
+  for (i ∈ (-128 :: Int(8))..(127 :: Int(8)) ~step neg8):
+    count := count + 1
+  assert(count == 1)
+
+test:
+  ~expect_concr_fail
+  0..10 ~step 0
+  #void
+
+test:
+  ~expect_concr_fail
+  (0 :: Int(32))..10 ~step -2
+  #void
+
+test:
+  ~expect_concr_fail
+  (0 :: Int(32)).. ~step 0
+  #void
+
+test:
+  ~expect_concr_fail
+  ..(10 :: Int(32)) ~step -1
+  #void
+
+test:
+  // A `RangeStepTo` has no start for its steps to count from.
+  ~expect_concr_fail
+  let x :: Int(32) = 4
+  x ∈ ..(10 :: Int(32)) ~step 2
+  #void
+
+test:
+  // Like a `RangeFrom`, a `RangeStepFrom` isn't iterable.
+  ~expect_concr_fail
+  for (i ∈ (0 :: Int(32)).. ~step 2):
+    #void
+  #void
+
+test:
+  // Only integer ranges have a phase for `∈` to check.
+  ~expect_concr_fail
+  let x :: Double = 0.5
+  let lo :: Double = 0
+  let hi :: Double = 2
+  x ∈ lo..hi ~step 0.5
+  #void

@@ -97,6 +97,22 @@ meta:
   | '$(_ :: SimpleTerm) $(_ :: SimpleSequence)'
 
   //============================================================================
+  // Splits a sequence of terms right before its first top-level `kw`. The
+  // second result is empty if there's no `kw`, and starts with it otherwise.
+  export fun split_at_keyword(
+    terms :: Syntax,
+    kw :: Keyword,
+  ) :~ values(Syntax, Syntax):
+    let '$t ...' = terms
+    let ts :~ List.of(Syntax) = [t, ...]
+    let i:
+      (for any (i in 0..ts.length()): ts[i].unwrap() == kw && i)
+        || ts.length()
+    let [before, ...] = ts.take(i)
+    let [after, ...] = ts.drop(i)
+    values('$before ...', '$after ...')
+
+  //============================================================================
   export fun name_to_uninterned_symbol(name :~ Name) :~ Symbol:
     name
       |> Syntax.name_to_symbol

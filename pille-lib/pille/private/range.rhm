@@ -8,6 +8,7 @@ import:
   "specl_ops.rhm" open
   "type_traits.rhm" open
   "unify.rhm" open
+  "util/syntax.rhm" open
 
 //==============================================================================
 export struct Range(α :: type):
@@ -22,6 +23,19 @@ export struct RangeTo(α :: type):
 
 export struct RangeFull
 
+export struct RangeStep(α :: type):
+  start :: α
+  end :: α
+  step :: α
+
+export struct RangeStepFrom(α :: type):
+  start :: α
+  step :: α
+
+export struct RangeStepTo(α :: type):
+  end :: α
+  step :: α
+
 //==============================================================================
 method (rng :: Range(_)).$contains(val):
   ~transparent
@@ -34,6 +48,17 @@ method (rng :: RangeFrom(_)).$contains(val):
 method (rng :: RangeTo(_)).$contains(val):
   ~transparent
   val < rng.end
+
+// Comparing floor remainders avoids computing `val - rng.start`, which may not
+// fit in a signed type.
+method (rng :: RangeStep(BinaryInteger)).$contains(val):
+  ~transparent
+  (val ≥ rng.start) ∧ (val < rng.end)
+    ∧ (val %↓ rng.step == rng.start %↓ rng.step)
+
+method (rng :: RangeStepFrom(BinaryInteger)).$contains(val):
+  ~transparent
+  (val ≥ rng.start) ∧ (val %↓ rng.step == rng.start %↓ rng.step)
 
 //==============================================================================
 export struct RangeIndex(α):
@@ -56,33 +81,99 @@ method (rng :: Range(BinaryInteger as α)).$index_read(idx :: RangeIndex(α)):
   idx.value
 
 //==============================================================================
+property (rng :: RangeStep(BinaryInteger as α)).$start_index :: RangeIndex(α):
+  .{rng.start}
+
+property (rng :: RangeStep(BinaryInteger as α)).$end_index :: RangeIndex(α):
+  .{rng.end}
+
+// `for` calls this only while `idx` is below `rng.end`, so the wrapping
+// difference, read as unsigned, is the exact distance to the end, even where
+// it doesn't fit in a signed `α`. If the step is at most that distance, adding
+// it can't overflow, since the sum is at most `rng.end`; otherwise the next
+// element would be at or past the end, and the end stands in for it. The
+// addition is the managed one rather than `+!`, because nothing makes the step
+// positive under `suppress`, and a negative step, read as unsigned, can still
+// be at most the distance.
+method (rng :: RangeStep((Int(w) || UInt(w)) as α))
+  .$next_index(idx :: RangeIndex(α)) :: RangeIndex(α):
+  let dist = UInt(w).cast_wrap(rng.end -% idx.value)
+  .{if dist ≥ UInt(w).cast_wrap(rng.step) | idx.value + rng.step | rng.end}
+
+method (rng :: RangeStep(BinaryInteger as α)).$index_read(idx :: RangeIndex(α)) :: α:
+  idx.value
+
+//==============================================================================
 export expr.macro
 | '$lhs .. $(tl :: Sequence) $()':
     ~op_stx: op
     ~all_stx: stx
     ~order: enumeration
-    match tl
+    // The end is parsed from only the terms before `~step`, because a parse
+    // of the whole tail wouldn't stop at `~step` after a name that's bound
+    // only in specl (see the pitfall in `docs/agents/kernel.md`).
+    let (end_tl, step_tl) = split_at_keyword(tl, #'~step)
+    match end_tl
     | '':
-        values(
-          '(make_range_from($lhs))'.relocate_span([stx]),
-          '')
+        match step_tl
+        | '':
+            values(
+              '(make_range_from($lhs))'.relocate_span([stx]),
+              '')
+        | ~else:
+            let (step, step_tail) = parse_step(step_tl, op, stx)
+            values(
+              '(make_range_step_from($lhs, $step))'.relocate_span([lhs, op, step]),
+              step_tail)
     | '$(rhs :: expr_meta.AfterInfixParsed('..'))':
-        values(
-          '(make_range($lhs, $rhs))'.relocate_span([lhs, op, rhs]),
-          '$rhs.tail ...')
+        let rhs_tail = '$rhs.tail ...'
+        if rhs_tail matches '' && step_tl !matches ''
+        | let (step, step_tail) = parse_step(step_tl, op, stx)
+          values(
+            '(make_range_step($lhs, $rhs, $step))'.relocate_span([lhs, op, step]),
+            step_tail)
+        | values(
+            '(make_range($lhs, $rhs))'.relocate_span([lhs, op, rhs]),
+            '$rhs_tail $step_tl')
 | '.. $(tl :: Sequence) $()':
     ~op_stx: op
     ~all_stx: stx
     ~order: enumeration
-    match tl
+    let (end_tl, step_tl) = split_at_keyword(tl, #'~step)
+    match end_tl
     | '':
-        values(
-          '(RangeFull{})'.relocate_span([stx]),
-          '')
+        match step_tl
+        | '':
+            values(
+              '(RangeFull{})'.relocate_span([stx]),
+              '')
+        | '$kw $_ ...':
+            syntax_meta.error(
+              ~who: op, "a range with a step needs a start or an end", stx, kw)
     | '$(rhs :: expr_meta.AfterPrefixParsed('..'))':
-        values(
-          '(make_range_to($rhs))'.relocate_span([op, rhs]),
-          '$rhs.tail ...')
+        let rhs_tail = '$rhs.tail ...'
+        if rhs_tail matches '' && step_tl !matches ''
+        | let (step, step_tail) = parse_step(step_tl, op, stx)
+          values(
+            '(make_range_step_to($rhs, $step))'.relocate_span([op, step]),
+            step_tail)
+        | values(
+            '(make_range_to($rhs))'.relocate_span([op, rhs]),
+            '$rhs_tail $step_tl')
+
+// Parses the step from `~step` and the terms after it, as though they followed
+// an infix `..`
+meta fun parse_step(
+  step_tl :: Syntax,
+  op :: Syntax,
+  stx :: Syntax,
+) :~ values(Syntax, Syntax):
+  match step_tl
+  | '$kw $(step :: expr_meta.AfterInfixParsed('..'))':
+      values(step, '$step.tail ...')
+  | '$kw':
+      syntax_meta.error(
+        ~who: op, "expected a step expression after `~step`", stx, kw)
 
 fun make_range_from(start :: α) :: RangeFrom(α):
   .{start}
@@ -100,3 +191,49 @@ fun make_range(start :: α, stop :: β) :: Range(γ):
 
 fun make_range_to(stop :: α) :: RangeTo(α):
   .{stop}
+
+fun make_range_step_from
+| (start, specl step :: int && !pos_int):
+    specl.error("non-positive range step")
+| (start :: α, step :: β) :: RangeStepFrom(γ):
+    ~where γ = unify(α, β)
+
+    let start = start :: γ
+    let step = step :: γ
+
+    when ub.checked && step ≤ 0
+    | panic("non-positive range step")
+
+    .{start, step}
+
+fun make_range_step
+| (start, stop, specl step :: int && !pos_int):
+    specl.error("non-positive range step")
+| (start :: α, stop :: β, step :: γ) :: RangeStep(δ):
+    ~where δ = unify(unify(α, β), γ)
+
+    let start = start :: δ
+    let stop = stop :: δ
+    let step = step :: δ
+
+    when ub.checked && stop < start
+    | panic("inverted range")
+
+    when ub.checked && step ≤ 0
+    | panic("non-positive range step")
+
+    .{start, stop, step}
+
+fun make_range_step_to
+| (stop, specl step :: int && !pos_int):
+    specl.error("non-positive range step")
+| (stop :: α, step :: β) :: RangeStepTo(γ):
+    ~where γ = unify(α, β)
+
+    let stop = stop :: γ
+    let step = step :: γ
+
+    when ub.checked && step ≤ 0
+    | panic("non-positive range step")
+
+    .{stop, step}
