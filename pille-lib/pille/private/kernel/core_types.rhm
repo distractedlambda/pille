@@ -5,12 +5,12 @@ import:
   "../runtime/per_compiler.rhm" open
   "../runtime/rhombus_interop.rhm" open
   "../util/assert.rhm" open
+  "../util/llvm.rhm"
   "../util/ptr-internals.rkt" open
   "specl_expr.rhm" open
   "unique_member.rhm" open
   ffi open
   pille/concretize open
-  pille/llvm
   pille/lowering
 
 //==============================================================================
@@ -91,13 +91,13 @@ export class BooleanType():
       ~read_from_pille:
         fun(ptr):
           let builder = lowering.builder()
-          let byte = builder.create_load(~alignment: 1, builder.int_type(8), ptr)
-          builder.create_trunc(byte, builder.int_type(1)),
+          let byte = builder.load(~align: 1, llvm.Type.Int(8), ptr)
+          builder.cast(#'trunc, byte, llvm.Type.Int(1)),
       ~write_from_pille:
         fun(ptr, bit):
           let builder = lowering.builder()
-          let byte = builder.create_zext(bit, builder.int_type(8))
-          builder.create_store(~alignment: 1, byte, ptr),
+          let byte = builder.cast(#'zext, bit, llvm.Type.Int(8))
+          builder.store(~align: 1, byte, ptr),
       ~read_from_rhombus:
         fun(frame :~ ptr_t, offset :~ Nat):
           mem *(cast (uint8_t*) ~offset(offset) frame) != 0)
@@ -113,19 +113,19 @@ export class BooleanType():
 // all of the bytes are loaded and then truncated.
 fun read_whole_bytes(ptr, width, num_bytes):
   let builder = lowering.builder()
-  let bytes = builder.create_load(~alignment: 1, builder.int_type(num_bytes*8), ptr)
+  let bytes = builder.load(~align: 1, llvm.Type.Int(num_bytes*8), ptr)
   if width == num_bytes*8
   | bytes
-  | builder.create_trunc(bytes, builder.int_type(width))
+  | builder.cast(#'trunc, bytes, llvm.Type.Int(width))
 
 fun write_whole_bytes(ptr, val, width, num_bytes, ~signed: signed):
   let builder = lowering.builder()
   let bytes:
     cond
     | width == num_bytes*8: val
-    | signed: builder.create_sext(val, builder.int_type(num_bytes*8))
-    | ~else: builder.create_zext(val, builder.int_type(num_bytes*8))
-  builder.create_store(~alignment: 1, bytes, ptr)
+    | signed: builder.cast(#'sext, val, llvm.Type.Int(num_bytes*8))
+    | ~else: builder.cast(#'zext, val, llvm.Type.Int(num_bytes*8))
+  builder.store(~align: 1, bytes, ptr)
 
 //==============================================================================
 export class IntType(width :: PosInt):
@@ -219,10 +219,10 @@ export class FloatType():
       ~read_from_pille:
         fun(ptr):
           let builder = lowering.builder()
-          builder.create_load(~alignment: 1, builder.float_type, ptr),
+          builder.load(~align: 1, #'float, ptr),
       ~write_from_pille:
         fun(ptr, val):
-          lowering.builder().create_store(~alignment: 1, val, ptr),
+          lowering.builder().store(~align: 1, val, ptr),
       ~read_from_rhombus:
         fun(frame, offset):
           mem *(cast (float_t*) ~offset(offset) frame))
@@ -249,10 +249,10 @@ export class DoubleType():
       ~read_from_pille:
         fun(ptr):
           let builder = lowering.builder()
-          builder.create_load(~alignment: 1, builder.double_type, ptr),
+          builder.load(~align: 1, #'double, ptr),
       ~write_from_pille:
         fun(ptr, val):
-          lowering.builder().create_store(~alignment: 1, val, ptr),
+          lowering.builder().store(~align: 1, val, ptr),
       ~read_from_rhombus:
         fun(frame, offset):
           mem *(cast (double_t*) ~offset(offset) frame))
@@ -348,30 +348,28 @@ export class TupleType(elements :: [Type, ...]):
       ~read_from_pille:
         fun(ptr):
           let builder = lowering.builder()
-          let int8_type = builder.int_type(8)
-          let intptr_type = builder.intptr_type()
+          let int8_type = llvm.Type.Int(8)
+          let intptr_type = lowering.intptr_type()
           lowering.packing.pack(
             [read_element_from_pille(
-               builder.create_gep(
-                 ~inbounds: #true,
-                 ~nuw: #true,
+               builder.gep(
+                 ~flags: {#'inbounds, #'nuw},
                  int8_type,
                  ptr,
-                 [llvm.ConstantInt(intptr_type, element_offset)])),
+                 [builder.module.int(intptr_type, element_offset)])),
              ...]),
       ~write_from_pille:
         fun(ptr, val):
           let builder = lowering.builder()
-          let int8_type = builder.int_type(8)
-          let intptr_type = builder.intptr_type()
+          let int8_type = llvm.Type.Int(8)
+          let intptr_type = lowering.intptr_type()
           Function.pass(
             write_element_from_pille(
-              builder.create_gep(
-                ~inbounds: #true,
-                ~nuw: #true,
+              builder.gep(
+                ~flags: {#'inbounds, #'nuw},
                 int8_type,
                 ptr,
-                [llvm.ConstantInt(intptr_type, element_offset)]),
+                [builder.module.int(intptr_type, element_offset)]),
               lowering.packing.get(val, each slots)),
             ...),
       ~read_from_rhombus:
@@ -416,12 +414,11 @@ export class SimdType(element :: Type, length :: PosInt):
       ~read_from_rhombus: elem_read_from_rhombus) = element.rhombus_interop
     fun elem_ptr(ptr, i):
       let builder = lowering.builder()
-      builder.create_gep(
-        ~inbounds: #true,
-        ~nuw: #true,
-        builder.int_type(8),
+      builder.gep(
+        ~flags: {#'inbounds, #'nuw},
+        llvm.Type.Int(8),
         ptr,
-        [llvm.ConstantInt(builder.intptr_type(), i * elem_byte_size)])
+        [builder.module.int(lowering.intptr_type(), i * elem_byte_size)])
     Type.RhombusInteropSpec(
       ~byte_size:
         elem_byte_size * length,
@@ -436,17 +433,17 @@ export class SimdType(element :: Type, length :: PosInt):
             elem_write_from_rhombus(frame, offset + i * elem_byte_size, ev),
       ~read_from_pille:
         fun(ptr):
-          lowering.builder().create_vector(
+          lowering.build_vector(
             for List (i in 0..length):
               elem_read_from_pille(elem_ptr(ptr, i))),
       ~write_from_pille:
         fun(ptr, vec_val):
           let builder = lowering.builder()
-          let idx_type = builder.int_type(32)
+          let idx_type = llvm.Type.Int(32)
           for (i in 0..length):
             elem_write_from_pille(
               elem_ptr(ptr, i),
-              builder.create_extract_element(vec_val, llvm.ConstantInt(idx_type, i))),
+              builder.extract_element(vec_val, builder.module.int(idx_type, i))),
       ~read_from_rhombus:
         fun(frame, offset :~ Nat):
           for List (i in 0..length):
@@ -493,11 +490,11 @@ export class RawPtrType():
       ~read_from_pille:
         fun(slot_ptr):
           let builder = lowering.builder()
-          builder.create_load(~alignment: 1, builder.ptr_type(), slot_ptr),
+          builder.load(~align: 1, llvm.Type.Ptr(), slot_ptr),
       ~write_from_pille:
         fun(slot_ptr, val):
           let builder = lowering.builder()
-          builder.create_store(~alignment: 1, val, slot_ptr),
+          builder.store(~align: 1, val, slot_ptr),
       ~read_from_rhombus:
         fun(frame :~ ptr_t, offset :~ Nat):
           mem *(cast (ptr_t*) ~offset(offset) frame))

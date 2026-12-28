@@ -7,4 +7,5 @@
     "pille-llvm-lib"
     "rhombus-lib"
     "shrubbery-lib"
-    "compiler-lib"))
+    "compiler-lib"
+    "rhobin-llvm-builder-lib"))

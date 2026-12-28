@@ -2,6 +2,7 @@
 
 import:
   "../util/defer.rhm" open
+  "../util/llvm.rhm"
   "../util/readable_string_or_symbol.rhm" open
   "artifact.rhm" open
   "llvm_init.rhm" as ~none
@@ -9,7 +10,7 @@ import:
   "target.rhm" open
   "ub_policy.rhm" open
   pille/concretize open
-  pille/llvm
+  pille/llvm as actual_llvm
   rhombus/delay open
   rhombus/envvar open
   rhombus/rx open
@@ -18,11 +19,11 @@ import:
 //==============================================================================
 export class Compiler(
   target :: Target,
-  code_gen_opt_level :: llvm.CodeGenOptLevel,
-  reloc_mode :: llvm.RelocMode,
-  code_model :: llvm.CodeModel,
+  code_gen_opt_level :: actual_llvm.CodeGenOptLevel,
+  reloc_mode :: actual_llvm.RelocMode,
+  code_model :: actual_llvm.CodeModel,
   ub_policy :: UbPolicy,
-  llvm_target :: llvm.Target,
+  llvm_target :: actual_llvm.Target,
   llvm_data_layout_string :: String,
   sizer :: Sizer,
   overloads :: Overload.Table,
@@ -41,14 +42,14 @@ export class Compiler(
       target :: Target:
         Target.host.force(),
     ~code_gen_opt_level:
-      code_gen_opt_level :: llvm.CodeGenOptLevel:
-        llvm.CodeGenOptLevel.default,
+      code_gen_opt_level :: actual_llvm.CodeGenOptLevel:
+        actual_llvm.CodeGenOptLevel.default,
     ~reloc_mode:
-      reloc_mode :: llvm.RelocMode:
-        llvm.RelocMode.default,
+      reloc_mode :: actual_llvm.RelocMode:
+        actual_llvm.RelocMode.default,
     ~code_model:
       code_model :: llvm.CodeModel:
-        llvm.CodeModel.default,
+        actual_llvm.CodeModel.default,
     ~ub_policy:
       ub_policy :: UbPolicy:
         UbPolicy.from_env.force(),
@@ -63,7 +64,7 @@ export class Compiler(
         #false,
   ):
     let llvm_target:
-      llvm.Target.for_triple(target.triple) || error(
+      actual_llvm.Target.for_triple(target.triple) || error(
         "could not determine LLVM target for triple",
         error.val(~label: "triple", target.triple))
 
@@ -125,7 +126,7 @@ export class Compiler(
     Logger(~topic: #'pille_codegen)
 
   //============================================================================
-  method create_llvm_target_machine() :: llvm.TargetMachine:
+  method create_llvm_target_machine() :: actual_llvm.TargetMachine:
     llvm_target.create_target_machine(
       ~triple: target.triple,
       ~cpu: target.cpu,
@@ -212,22 +213,31 @@ export class Compiler(
   //============================================================================
   method define_function(
     sym :: Symbol,
-    lower_type :: llvm.Context -> llvm.Type,
-    concr_lower_body :: () -> llvm.Function -> Any,
+    lower_type :: () -> llvm.Type.Function,
+    concr_lower_body :: () -> llvm.FunctionBuilder -> Any,
   ) :: Void:
     codegen_log.debug(@str{defining "@demangle_native_symbol(sym)"})
 
     unlinked_fn_bitcodes[sym] := delay:
-      let lower_body = concr_lower_body()
+      let bc:
+        let lower_body = concr_lower_body()
+        let port = Port.Output.open_bytes()
+        let mb = llvm.ModuleBuilder(port)
+        mb.set_triple(target.triple)
+        mb.set_datalayout(llvm.DataLayout(llvm_data_layout_string))
+        let f = mb.function(
+          to_string(sym),
+          lower_type(),
+          ~cc: #'fastcc,
+          ~visibility: #'hidden)
+        let fb = mb.define(f)
+        lower_body(fb)
+        mb.finish()
+        port.get_bytes()
 
-      let llvm_context = llvm.Context()
-
-      let llvm_module = llvm.Module(llvm_context, sym)
-      llvm_module.set_data_layout_string(llvm_data_layout_string)
-
-      let llvm_fn = llvm_module.functions.add(sym, lower_type(llvm_context))
-      llvm_fn.visibility := llvm.Visibility.hidden
-      lower_body(llvm_fn)
+      let llvm_context = actual_llvm.Context()
+      let llvm_module = actual_llvm.Module.from_bitcode(llvm_context, bc)!!
+      llvm_module.verify()
 
       codegen_log.debug(
         @str{lowered "@demangle_native_symbol(sym)":
@@ -244,17 +254,14 @@ export class Compiler(
         keep_when name.starts_with("pille.")
         Symbol.from_string(name)
 
-      llvm_module.verify()
-      let bc = llvm_module.to_bitcode()
-
       llvm_context.dispose()
       Artifact(bc, deps)
 
     incremental_fn_objects[sym] := delay:
       let Artifact(root_bitcode, root_deps) = unlinked_fn_bitcode(sym)
 
-      let llvm_context = llvm.Context()
-      let llvm_module = llvm.Module.from_bitcode(llvm_context, root_bitcode)!!
+      let llvm_context = actual_llvm.Context()
+      let llvm_module = actual_llvm.Module.from_bitcode(llvm_context, root_bitcode)!!
 
       let linked_deps = MutableSet{sym}
       recur link_deps(deps :~ List = root_deps):
@@ -264,7 +271,7 @@ export class Compiler(
 
           let Artifact(dep_bitcode, dep_deps) = unlinked_fn_bitcode(dep)
 
-          let dep_module = llvm.Module.from_bitcode(llvm_context, dep_bitcode)!!
+          let dep_module = actual_llvm.Module.from_bitcode(llvm_context, dep_bitcode)!!
           dep_module.functions.find(dep)!!.linkage := llvm.Linkage.available_externally
           llvm_module.link_in(dep_module)
 

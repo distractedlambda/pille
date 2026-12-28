@@ -6,18 +6,17 @@ import:
   "private/runtime/compiler.rhm" open
   "private/util/assert.rhm" open
   "private/util/defer.rhm" open
-  lib("ffi/unsafe.rkt") as ffi
-  pille/llvm
+  "private/util/llvm.rhm"
 
 //==============================================================================
-Parameter.def current_builder :: maybe(llvm.Builder):
+Parameter.def current_builder :: maybe(llvm.FunctionBuilder):
   #false
 
-export fun builder() :: llvm.Builder:
+export fun builder() :: llvm.FunctionBuilder:
   current_builder() || error("not currently lowering")
 
-export fun with_builder(builder :: llvm.Builder, thunk :: Function.of_arity(0)) :: Any.like_result(thunk):
-  parameterize { current_builder: builder }:
+export fun with_builder(fb :: llvm.FunctionBuilder, thunk :: Function.of_arity(0)) :: Any.like_result(thunk):
+  parameterize { current_builder: fb }:
     thunk()
 
 //==============================================================================
@@ -52,6 +51,28 @@ export fun name(value :: maybe(llvm.Value), name :: ReadableString || Symbol) ::
   value
 
 //==============================================================================
+export fun intptr_type() :~ llvm.Type.Int:
+  llvm.Type.Int(builder().module.datalayout!!.index_width())
+
+export fun build_struct(elements :: [llvm.Value, ...]) :~ llvm.Value:
+  let fb = builder()
+  let τ = llvm.Type.Struct(elements.map(llvm.Value.type))
+  for fold(s = fb.module.poison(τ)):
+    each:
+      elem in elements
+      idx in 0..
+    fb.insert_value(s, elem, [idx])
+
+export fun build_vector(elements :: [llvm.Value, llvm.Value, ...]) :~ llvm.Value:
+  let fb = builder()
+  let τ = llvm.Type.Vector(elements[0].type, elements.length())
+  for fold(v = fb.module.poison(τ)):
+    each:
+      elem in elements
+      idx in 0..
+    fb.insert_element(v, elem, fb.module.int(llvm.Type.Int(32), idx))
+
+//==============================================================================
 export namespace packing:
   export enum Slot
   | erased
@@ -65,7 +86,7 @@ export namespace packing:
     | Slot.self:
         packed
     | idx :: Nat:
-        builder().create_extract_value(packed, idx)
+        builder().extract_value(packed, [idx])
 
   export fun set(
     packed :: maybe(llvm.Value),
@@ -77,16 +98,16 @@ export namespace packing:
         assert(!element)
         packed
     | Slot.self:
-        assert(ffi.#{ptr-equal?}(packed?.type, element?.type))
+        assert(packed?.type == element?.type)
         element
     | idx :: Nat:
-        builder().create_insert_value(packed, element, idx)
+        builder().insert_value(packed, element, [idx])
 
   export fun pack(elements :: [maybe(llvm.Value), ...]) :: maybe(llvm.Value):
     match elements.filter(~keep: (_))
     | []: #false
     | [val]: val
-    | vals: builder().create_struct(vals)
+    | vals: build_struct(vals)
 
   export fun layout(element_reprs :: [Repr, ...]) :~ values(Repr, [Slot, ...]):
     try ~escape_as esc:
@@ -111,7 +132,6 @@ export namespace packing:
 
 //==============================================================================
 export fun create_internal_function(
-  ~call_conv: call_conv :: llvm.CallConv = llvm.CallConv.fast,
   display_name :: ReadableString || Symbol,
   result_repr :: Repr,
   args :: [[Symbol, Repr], ...],
@@ -129,49 +149,44 @@ export fun create_internal_function(
   let (result_and_inouts_repr, result_and_inouts_slots):
     packing.layout([result_repr, &inout_reprs])
 
-  fun llvm_fun_type(ctx):
-    llvm.FunctionType(
-      result_and_inouts_repr.llvm_type(ctx),
+  let llvm_fun_type:
+    llvm.Type.Function(
+      result_and_inouts_repr.llvm_type,
       for List ([_, repr] in args):
         skip_when repr is_a Repr.Erased
-        repr.llvm_type(ctx))
+        repr.llvm_type)
 
   compiler.define_function(
     native_symbol,
-    llvm_fun_type,
+    fun(): llvm_fun_type,
     fun():
       let body_low = concretize_body()
-      fun(llvm_fun :~ llvm.Function):
-        llvm_fun.call_conv := call_conv
-
-        let builder = llvm.Builder(llvm_fun.context)
-        defer builder.dispose()
-
-        let entry_bb = llvm_fun.basic_blocks.add("entry")
-        builder.position_at_end(entry_bb)
+      fun(fb :: llvm.FunctionBuilder):
+        let entry_bb = fb.block("entry")
+        fb.position_at_end(entry_bb)
 
         // Populate environment with arguments
-        let (env, _):
-          for fold(env :~ Map = {}, arg :~ maybe(llvm.Argument) = llvm_fun.arguments.first):
+        let env:
+          for fold(env :~ Map = {}):
             each:
               [arg_name, arg_repr] in args
               arg_idx in 0..
             skip_when arg_repr is_a Repr.Erased
-            let arg!! = arg
+            let arg = fb.param(arg_idx)
             let env_val:
               cond
               | inout_mask bits.(?) arg_idx:
                   name(arg, @str{@(arg_name).in})
-                  let arg_alloca = builder.create_alloca(arg_repr.llvm_type(builder.context))
+                  let arg_alloca = fb.alloca(arg_repr.llvm_type)
                   name(arg_alloca, @str{@(arg_name).alloca})
-                  builder.create_store(arg, arg_alloca)
+                  fb.store(arg, arg_alloca)
                   arg_alloca
               | ~else:
                   name(arg, arg_name)
                   arg
-            values(env ++ {arg_name: env_val}, arg.next)
+            env ++ {arg_name: env_val}
 
-        with_builder(builder, _) <| fun():
+        with_builder(fb, _) <| fun():
           handle_termination(
             ~terminated:
               fun():
@@ -184,42 +199,41 @@ export fun create_internal_function(
                     keep_when inout_mask bits.(?) arg_idx
                     guard arg_repr is_a Repr.Sized | #false
                     let alloca = env[arg_name]
-                    assert(alloca is_a llvm.AllocaInst)
-                    let val = builder.create_load(arg_repr.llvm_type(builder.context), alloca)
+                    let val = fb.load(arg_repr.llvm_type, alloca)
                     name(val, @str{@(arg_name).out})
                     val
                 match packing.pack([res_val, &inout_vals])
                 | #false:
-                    builder.create_ret_void()
+                    fb.ret_void()
                 | val:
-                    builder.create_ret(val),
+                    fb.ret(val),
             fun():
               body_low(env)))
 
   fun(arg_vals :~ List):
     // We assume we'll never get here if one of the arguments is uninhabitable
 
-    let builder = builder()
-    let llvm_module = builder.module!!
-    let llvm_ctx = builder.context
+    let fb = builder()
+    let mb = fb.module
 
-    let callee = llvm_module.functions.find(native_symbol) || block:
-      let callee = llvm_module.functions.add(native_symbol, llvm_fun_type(builder.context))
-      callee.call_conv := call_conv
-      callee
+    let callee = mb.declare_function(
+      to_string(native_symbol),
+      llvm_fun_type,
+      ~cc: #'fastcc)
 
-    let call_inst:
-      builder.create_direct_call(
-        callee,
-        arg_vals.filter(~keep: (_)) /* erased args will be #false */)
+    let call_res = fb.call(
+      llvm_fun_type,
+      callee,
+      arg_vals.filter(~keep: (_)) /* erased args will be #false */,
+      ~cc: #'fastcc)
 
     guard result_repr !is_a Repr.Never
-    | builder.create_unreachable() // Function is guaranteed not to return
+    | fb.unreachable() // Function is guaranteed not to return
       signal_termination()
 
     let packed_result_and_inouts:
-      if call_inst.type !is_a llvm.VoidType
-      | call_inst
+      if result_repr !is_a Repr.Erased
+      | call_res
       | #false
 
     for List (slot in result_and_inouts_slots):

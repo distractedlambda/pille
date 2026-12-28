@@ -3,10 +3,10 @@
 import:
   "../../runtime/compiler.rhm" open
   "../../util/assert.rhm" open
+  "../../util/llvm.rhm"
   "../core_types.rhm" open
   "../expr.rhm" open
   pille/concretize open
-  pille/llvm
   pille/lowering
 
 // The C library's allocator. Pille can't declare C functions yet, so these
@@ -20,7 +20,7 @@ fun c_function(
   name :: String,
   result_type :: llvm.Type,
   param_types :: List.of(llvm.Type),
-) :: llvm.Function:
+) :: llvm.Value:
   let llvm_module = lowering.builder().module!!
   llvm_module.functions.find(name)
     || llvm_module.functions.add(name, llvm.FunctionType(result_type, param_types))

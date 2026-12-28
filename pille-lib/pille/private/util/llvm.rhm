@@ -1,0 +1,17 @@
+#lang rhombus/static/and_meta
+
+decl.macro 'reexport: $path; ...':
+  'import:
+     $path open
+     ...
+
+   export:
+     all_from($path)
+     ...'
+
+reexport:
+  rhobin/llvm/builder
+  rhobin/llvm/data_layout
+  rhobin/llvm/global
+  rhobin/llvm/handle
+  rhobin/llvm/type
