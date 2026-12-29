@@ -7,8 +7,29 @@ import:
   pille/concretize open
   pille/llvm
 
+export only_space namespace:
+  reject
+
 //==============================================================================
 export unique_member coerce_to
+
+//==============================================================================
+class reject.IncompatibleTypes(
+  ~srcloc: srcloc :: maybe(Srcloc) = #false,
+  ~required: required :: Type,
+  ~actual: actual :: Type,
+  ~cause: cause :: reject.NoApplicableOverload,
+):
+  implements reject.Reason
+
+  override report():
+    reject.Report(
+      ~srcloc,
+      "incompatible types",
+      ~details: ["types do not match, and no coercion is available"],
+      ~causes: [(each cause.near_misses()).report(), ...],
+      error.val(~label: "required type", required),
+      error.val(~label: "actual type", actual))
 
 //==============================================================================
 export annot Coercer:
@@ -22,28 +43,25 @@ export fun resolve_coercer(
   guard !(from_type === to_type)
   | fun(_, val): val
 
-  let ovl_concr :~ Overload.Concretized = try:
-    ImplicitKey.with_empty_env(_) <| fun():
-      resolve_overload(
-        ~srcloc,
-        from_type,
-        unique_member.symbol(coerce_to),
-        [SpeclType(to_type)])
-    ~catch
-    | exn :: Exn.Fail.Concretize.Recoverable:
-        error(
-          ~srcloc,
-          ~exn: Exn.Fail.Concretize.Recoverable,
-          "incompatible types",
-          ~details: ["types do not match, and no coercion is available"],
-          error.val(~label: "required type", to_type),
-          error.val(~label: "actual type", from_type),
-          error.cause(exn))
+  let ovl_concr :~ Overload.Concretized:
+    reject.recover:
+      ImplicitKey.with_empty_env(_) <| fun():
+        resolve_overload(
+          from_type,
+          unique_member.symbol(coerce_to),
+          [SpeclType(to_type)])
+    | reason:
+        reject(
+          reject.IncompatibleTypes(
+            ~srcloc,
+            ~required: to_type,
+            ~actual: from_type,
+            ~cause: reason))
 
   guard ovl_concr.result_type === to_type
   | error(
       ~srcloc,
-      ~exn: Exn.Fail.Concretize,
+      ~exn: Rejection,
       "'$coerce_to' method's result type must equal the destination type",
       error.val(~label: "source type", from_type),
       error.val(~label: "destination type", to_type),
@@ -51,7 +69,8 @@ export fun resolve_coercer(
 
   guard ovl_concr.inout_mask == 0
   | error(
-      ~exn: Exn.Fail.Concretize,
+      ~srcloc,
+      ~exn: Rejection,
       "'$coerce_to' method cannot have 'inout' arguments",
       error.val(~label: "source type", from_type),
       error.val(~label: "destination type", to_type))

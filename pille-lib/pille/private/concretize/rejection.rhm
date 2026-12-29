@@ -1,0 +1,106 @@
+#lang rhombus/static/and_meta
+
+import:
+  lib("racket/base.rkt") as rkt
+
+//==============================================================================
+// What a rejection that nothing recovers from turns into, and what a failure
+// that nothing may recover from throws directly. Never catch this to recover.
+export class Rejection(srclocs :: PairList.of(Srcloc)):
+  extends Exn.Fail
+
+  primitive_property rkt.#{prop:exn:srclocs}:
+    // `Rejection.srclocs` alone is a use-before-def
+    Rejection.srclocs(_)
+
+//==============================================================================
+export namespace reject
+
+//==============================================================================
+class reject.Report(
+  srcloc :: maybe(Srcloc),
+  message :: String,
+  details :: [String, ...],
+  clauses :: [error.Clause, ...],
+  causes :: List, // of `reject.Report`
+  // Locations that belong in the exception, but not in the message
+  extra_srclocs :: List.of(Srcloc),
+  // Precedes this report, on a line of its own, where it's one of another's
+  // causes. Without a heading, it's introduced with "caused by".
+  heading :: maybe(String),
+):
+  constructor (
+    ~srcloc: srcloc :: maybe(Srcloc) = #false,
+    message :: String,
+    ~details: details :: [String, ...] = [],
+    ~causes: causes :: List = [],
+    ~extra_srclocs: extra_srclocs :: List.of(Srcloc) = [],
+    ~heading: heading :: maybe(String) = #false,
+    clause :: error.Clause,
+    ...
+  ):
+    super(srcloc, message, details, [clause, ...], causes, extra_srclocs, heading)
+
+  reconstructor (srcloc, message, details, clauses, causes, extra_srclocs, heading):
+    reject.Report(
+      ~srcloc,
+      message,
+      ~details,
+      ~causes,
+      ~extra_srclocs,
+      ~heading,
+      & clauses)
+
+  // This report's locations, then those of its causes
+  property srclocs :~ List.of(Srcloc):
+    let own = (if srcloc | [srcloc!!] | []) ++ extra_srclocs
+    own ++ for List (cause :~ reject.Report in causes):
+      each loc in cause.srclocs
+      loc
+
+  method message_text() :~ String:
+    error.message(
+      ~srcloc,
+      message,
+      ~details,
+      & clauses ++ causes.map(reject.Report.as_clause))
+
+  method as_clause() :~ error.Clause:
+    let text = message_text().replace("\n", "\n   ", ~all: #true)
+    error.Clause(
+      if heading
+      | heading!! ++ ":\n   " ++ text
+      | "caused by: " ++ text)
+
+  method throw() :: Never:
+    error(
+      ~exn: Rejection(_, _, PairList(& srclocs)),
+      message_text())
+
+//==============================================================================
+interface reject.Reason:
+  method report() :: reject.Report
+
+//==============================================================================
+def rejection_tag = Continuation.PromptTag.make(#'reject)
+
+export fun reject(reason :: reject.Reason) :: Never:
+  try:
+    Continuation.escape(~tag: rejection_tag, reason)
+    // There's no enclosing `reject.recover`
+    ~catch _ :: Exn.Fail.Contract.Continuation: #void
+  reason.report().throw()
+
+//==============================================================================
+// Rejections that no case matches, and rejections from the cases' bodies,
+// propagate to the enclosing `reject.recover`.
+expr.macro 'reject.recover: $body
+            | $(reason_bind :: Group): $reason_body
+            | ...':
+  'Continuation.prompt rejection_tag:
+     block: $body
+     ~catch reason :~ reject.Reason:
+       match reason
+       | $reason_bind: $reason_body
+       | ...
+       | ~else: reject(reason)'

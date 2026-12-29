@@ -116,9 +116,9 @@ export specl_annot.macro 'matching($(pat :: specl_bind_meta.Parsed))':
                '#true')))')
 
 fun guard_matching(thunk):
-  try:
+  reject.recover:
     thunk()
-    ~catch exn :: Exn.Fail.Concretize.Recoverable:
+  | _:
       #false
 
 //==============================================================================

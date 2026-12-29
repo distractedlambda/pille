@@ -71,10 +71,13 @@ meta:
 
 //==============================================================================
 export defn.macro 'struct $(name :: IdentifierName) $(specl_args :: SpeclArgs) $(body :: Body)':
+  ~all_stx: stx
   let display_name = body.display_name || name
+  let srcloc = body.display_name?.srcloc() || stx.srcloc()
 
   'def species = block:
      StructSpecies(
+       $srcloc,
        #'$(display_name.name_to_symbol()),
        $(!specl_args.present),
        $(Function.count(body.field, ...)),
@@ -106,7 +109,7 @@ export defn.macro 'struct $(name :: IdentifierName) $(specl_args :: SpeclArgs) $
              StructType(species, [$specl_arg_id, ...])
 
          specl_bind.macro '($name)($('$')($specl_arg_id :: specl_bind_meta.Parsed), ...)':
-           specl_bind_meta.pack_decomposition('type_extractor', [$specl_arg_id, ...])»'
+           specl_bind_meta.pack_destructuring('type_extractor', [$specl_arg_id, ...])»'
 
      | '«specl.def $name:
            #%rhombus:
@@ -117,6 +120,7 @@ export defn.macro 'struct $(name :: IdentifierName) $(specl_args :: SpeclArgs) $
 
 //==============================================================================
 class StructSpecies(
+  srcloc :: maybe(Srcloc),
   display_name :: Symbol,
   is_monomorphic :: Boolean,
   field_count :: Nat,
@@ -162,21 +166,17 @@ class StructType(
   override compute_rhombus_interop():
     ImplicitKey.with_empty_env(_) <| fun():
       let to_rhombus_concr :~ Overload.Concretized:
-        try:
+        reject.recover:
           resolve_overload(
             this,
             unique_member.symbol(to_rhombus),
             [])
-          ~catch exn :: Exn.Fail.Concretize.Recoverable:
-            error(
-              ~exn: Exn.Fail.Concretize.Recoverable,
-              "Rhombus interop unsupported",
-              error.val(~label: "type", this),
-              error.cause(exn))
+        | reason:
+            reject(reject.InteropUnsupported(this, reason))
 
       guard to_rhombus_concr.inout_mask == 0
       | error(
-          ~exn: Exn.Fail.Concretize,
+          ~exn: Rejection,
           "'$to_rhombus' method must not take receiver as 'inout'")
 
       let carrier_type = to_rhombus_concr.result_type
@@ -190,7 +190,7 @@ class StructType(
 
       guard from_rhombus_concr.inout_mask == 0
       | error(
-          ~exn: Exn.Fail.Concretize,
+          ~exn: Rejection,
           "'$from_rhombus' method must not take receiver or argument as 'inout'")
 
       let from_rhombus_coe:
@@ -233,10 +233,7 @@ class StructType(
 fun make_struct_type_extractor(species :~ StructSpecies):
   fun(target):
     guard.let (target :: _StructType when target.species === species) = target
-    | error(
-        ~exn: Exn.Fail.Concretize.Recoverable,
-        @str{binding requires a(n) @(species.display_name) type},
-        error.val(~label: "target", target))
+    | reject(reject.PatternMismatch(@str{a(n) @(species.display_name) type}, target))
     values(&target.specl_args)
 
 //==============================================================================
@@ -265,9 +262,8 @@ fun define_struct_methods(
         ReadSelector(field_name),
       ~concretizer:
         fun(receiver_type, arg_types):
-          guard arg_types matches [] | #false
-          guard.let receiver_type :: _StructType = receiver_type | #false
-          guard receiver_type.species === species | #false
+          let receiver_type = check_receiver(species, receiver_type)
+          check_arity(~expected: 0, arg_types)
           let tuple_type = receiver_type.backing_tuple_type
           Overload.Concretized(
             ~result_type:
@@ -279,13 +275,14 @@ fun define_struct_methods(
 
     // Write
     Overload.register(
+      ~srcloc,
       ~selector:
         WriteSelector(field_name),
       ~concretizer:
         fun(receiver_type, arg_types :~ [Type, ...]):
-          guard.let [new_value_type] = arg_types | #false
-          guard.let receiver_type :: _StructType = receiver_type | #false
-          guard receiver_type.species === species | #false
+          let receiver_type = check_receiver(species, receiver_type)
+          check_arity(~expected: 1, arg_types)
+          let [new_value_type] = arg_types
           Overload.Concretized(
             ~result_type:
               VoidType(),
@@ -294,7 +291,9 @@ fun define_struct_methods(
             ~lower_call:
               let tuple_type = receiver_type.backing_tuple_type
               let slot = tuple_type.slots[field_idx]
-              let new_value_coe = resolve_coercer(new_value_type, tuple_type.elements[field_idx])
+              let new_value_coe:
+                reject.Candidate.in_argument(0, _) <| fun():
+                  resolve_coercer(new_value_type, tuple_type.elements[field_idx])
               fun(env, [receiver_val, new_value_val]):
                 [#false,
                  lowering.packing.set(
@@ -311,10 +310,29 @@ fun define_struct_methods(
         ReadSelector(name),
       ~impl:
         fun(receiver, args :~ List):
-          guard.let [] = args | inapplicable_overload()
-          guard.let receiver :: _StructType = receiver | inapplicable_overload()
-          guard receiver.species === species | inapplicable_overload()
+          let receiver = check_receiver(species, receiver)
+          check_arity(~expected: 0, args)
           receiver.specl_args[idx])
+
+fun check_receiver(species :~ StructSpecies, receiver) :~ _StructType:
+  match receiver
+  | receiver :: _StructType when receiver.species === species:
+      receiver
+  | _:
+      reject(reject.Candidate.WrongReceiver())
+
+fun check_arity(~expected: expected :~ Nat, args :~ List):
+  unless args.length() == expected
+  | reject(reject.Candidate.WrongArity(~arity_mask: 1 bits.(<<) expected, ~actual: args.length()))
+
+//==============================================================================
+// The overloads below stand for one per struct, so what they reject with says
+// which struct it was.
+fun located(species :~ StructSpecies, thunk):
+  reject.recover:
+    thunk()
+  | reason:
+      reject(reject.Candidate(species.srcloc, reason))
 
 //==============================================================================
 // Baseline `$new` implementation
@@ -325,16 +343,21 @@ Overload.register(
     Priority.new_automatic(),
   ~concretizer:
     fun(receiver_type, arg_types :~ [Type, ...]):
-      guard.let SpeclType(struct_type :: _StructType) = receiver_type | #false
-      guard arg_types.length() == struct_type.species.field_count | #false
-      let tuple_type = struct_type.backing_tuple_type
-      let [field_coe, ...] = [resolve_coercer(each arg_types, each tuple_type.elements), ...]
-      Overload.Concretized(
-        ~result_type:
-          struct_type,
-        ~lower_call:
-          fun(env, [#false, arg_val, ...]):
-            [lowering.packing.pack([field_coe({}, arg_val), ...])]))
+      guard.let SpeclType(struct_type :: _StructType) = receiver_type
+      | reject(reject.Candidate.WrongReceiver())
+      located(struct_type.species, _) <| fun():
+        check_arity(~expected: struct_type.species.field_count, arg_types)
+        let tuple_type = struct_type.backing_tuple_type
+        let [field_coe, ...]:
+          for List (arg_type in arg_types, field_type in tuple_type.elements, idx in 0..):
+            reject.Candidate.in_argument(idx, _) <| fun():
+              resolve_coercer(arg_type, field_type)
+        Overload.Concretized(
+          ~result_type:
+            struct_type,
+          ~lower_call:
+            fun(env, [#false, arg_val, ...]):
+              [lowering.packing.pack([field_coe({}, arg_val), ...])]))
 
 //==============================================================================
 // Baseline `$assign` implementation
@@ -345,18 +368,23 @@ Overload.register(
     Priority.fallback,
   ~concretizer:
     fun(receiver_type, arg_types :~ [Type, ...]):
-      guard.let receiver_type :: _StructType = receiver_type | #false
-      guard.let [arg_type] = arg_types | #false
-      let arg_coe = resolve_coercer(arg_type, receiver_type)
-      let tuple_type = receiver_type.backing_tuple_type
-      let tuple_assign = resolve_overload(
-        tuple_type,
-        unique_member.symbol(assign),
-        [tuple_type])
-      let tuple_assign_low = tuple_assign.lower_call
-      Overload.Concretized(
-        ~result_type: tuple_assign.result_type,
-        ~inout_mask: tuple_assign.inout_mask,
-        ~lower_call:
-          fun(env, [recv_val, arg_val]):
-            tuple_assign_low(env, [recv_val, arg_coe(env, arg_val)])))
+      guard.let receiver_type :: _StructType = receiver_type
+      | reject(reject.Candidate.WrongReceiver())
+      located(receiver_type.species, _) <| fun():
+        check_arity(~expected: 1, arg_types)
+        let [arg_type] = arg_types
+        let arg_coe:
+          reject.Candidate.in_argument(0, _) <| fun():
+            resolve_coercer(arg_type, receiver_type)
+        let tuple_type = receiver_type.backing_tuple_type
+        let tuple_assign = resolve_overload(
+          tuple_type,
+          unique_member.symbol(assign),
+          [tuple_type])
+        let tuple_assign_low = tuple_assign.lower_call
+        Overload.Concretized(
+          ~result_type: tuple_assign.result_type,
+          ~inout_mask: tuple_assign.inout_mask,
+          ~lower_call:
+            fun(env, [recv_val, arg_val]):
+              tuple_assign_low(env, [recv_val, arg_coe(env, arg_val)])))

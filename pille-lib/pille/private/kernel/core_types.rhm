@@ -13,6 +13,9 @@ import:
   pille/llvm
   pille/lowering
 
+export only_space namespace:
+  reject
+
 //==============================================================================
 class_clause.macro 'singleton_ctor':
   'def instances = PerCompiler()
@@ -387,6 +390,15 @@ export class TupleType(elements :: [Type, ...]):
     PrintDesc.list("Tuple(", [rec(each elements), ...], ")")
 
 //==============================================================================
+class reject.NonScalarElement(element :: Type, repr :: Repr):
+  implements reject.Reason
+
+  override report():
+    reject.Report(
+      "Simd element type must have a scalar representation",
+      error.val(~label: "element type", element),
+      error.val(~label: "representation", repr))
+
 export class SimdType(element :: Type, length :: PosInt):
   extends Type
 
@@ -399,11 +411,7 @@ export class SimdType(element :: Type, length :: PosInt):
     | er :: Repr.Scalar:
         Repr.Simd(er, length)
     | er:
-        error(
-          ~exn: Exn.Fail.Concretize.Recoverable,
-          "Simd element type must have scalar repr",
-          error.val(~label: "element type", element),
-          error.val(~label: "element repr", er))
+        reject(reject.NonScalarElement(element, er))
 
   //============================================================================
   override compute_rhombus_interop():

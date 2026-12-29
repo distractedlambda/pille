@@ -3,8 +3,10 @@
 import:
   "../util/equatable_by_identity.rhm" open
   "../util/topo.rhm"
-  "exn.rhm" open
+  "candidate.rhm" open
   "priority.rhm" open
+  "rejection.rhm" open
+  "selector.rhm" open
 
 export SpeclOverload
 class SpeclOverload(
@@ -26,6 +28,7 @@ class SpeclOverload(
     register
     snapshot_table
 
+  // Rejects with one of the `reject.Candidate` reasons if it doesn't apply.
   annot Impl:
     (receiver :: Any, args :: [Any, ...]) -> Any
 
@@ -62,48 +65,44 @@ class SpeclOverload(
     selector :: Any,
     args :: [Any, ...],
   ) :: Any:
-    recur find_match(overloads :~ [SpeclOverload, ...] = table.maybe[selector] || [],
-                     exns :~ List = []):
+    let signature = CallSignature(~is_specl: #true, ~receiver, ~selector, ~args)
+    recur find_match(
+      overloads :~ [SpeclOverload, ...] = table.maybe[selector] || [],
+      candidates :~ [reject.Candidate, ...] = [],
+    ):
       guard.let [ovl, &overloads] = overloads
-      | error(
-          ~srcloc,
-          ~exn: Exn.Fail.Concretize.Recoverable,
-          "no applicable specl overload",
-          error.val(~label: "receiver", receiver),
-          error.val(~label: "selector", selector),
-          error.vals(~label: "arguments", args),
-          error.cause(each exns), ...)
+      | reject(
+          reject.NoApplicableOverload(
+            ~srcloc,
+            ~signature,
+            ~candidates))
+
       try ~escape_as esc:
         let result:
-          try:
+          reject.recover:
             ovl.impl(receiver, args)
-            ~catch
-            | _ :: Exn.Fail.Concretize.Recoverable.Inapplicable:
-                esc(find_match(overloads, exns))
-            | exn :: Exn.Fail.Concretize.Recoverable:
-                esc(find_match(overloads, exns ++ [exn]))
-        recur check_ambiguity(overloads :~ [SpeclOverload, ...] = overloads):
-          guard.let [other_ovl, &overloads] = overloads
-          | result
-          guard !ovl.priority.is_higher_than(other_ovl.priority)
-          | check_ambiguity(overloads)
-          try ~escape_as esc_ambig:
+          | reason:
+              let candidate = reject.Candidate.from_reason(ovl.srcloc, reason)
+              esc(find_match(overloads, candidates ++ [candidate]))
+
+        for (other_ovl in overloads):
+          skip_when ovl.priority.is_higher_than(other_ovl.priority)
+          try ~escape_as continue:
             let other_result:
-              try:
+              reject.recover:
                 other_ovl.impl(receiver, args)
-                ~catch _ :: Exn.Fail.Concretize.Recoverable:
-                  esc_ambig(check_ambiguity(overloads))
-            guard result == other_result
+              | _:
+                  continue()
+            unless result == other_result
             | error(
                 ~srcloc,
-                ~exn: Exn.Fail.Concretize,
+                ~exn: Rejection,
                 "specl overload ambiguity",
                 ~details: ["two overloads disagree, and neither takes priority"],
                 error.text(~label: "first overload", ovl.srcloc?.to_report_string() || "???"),
                 error.val(~label: "first overload's result", result),
                 error.text(~label: "second overload", other_ovl.srcloc?.to_report_string() || "???"),
                 error.val(~label: "second overload's result", other_result),
-                error.val(~label: "receiver", receiver),
-                error.val(~label: "selector", selector),
-                error.vals(~label: "arguments", args))
-            check_ambiguity(overloads)
+                & signature.clauses())
+
+        result

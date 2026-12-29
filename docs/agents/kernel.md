@@ -262,9 +262,10 @@ position decides which one applies. After `::` inside a pattern, or after
 `is_a`, it's an annotation: `specl α :: !Erased` (`RawPtr.load`) applies the
 annotation `!` to the `specl.annot`. A parameter's own `:: pat` is a binding
 pattern, so `value :: !Erased as α` (`RawPtr.store`) applies the binding `!` to
-the `specl_bind` macro. Either failure is `Recoverable`, so the overload just
-doesn't apply, but the messages differ: "target does not satisfy annotation"
-for an annotation, "negated sub-binding matches" for a `!` binding.
+the `specl_bind` macro. Either failure is a rejection, so the overload just
+doesn't apply, but the messages differ: "type does not satisfy annotation" for
+an annotation, "type matches negated pattern" for a `!` binding ("specialization
+value ..." if the target isn't a type).
 
 ### Macros in Pille's spaces
 
@@ -311,14 +312,16 @@ for an annotation, "negated sub-binding matches" for a `!` binding.
   (`Int(_)` / `UInt(_)` / `specl int`, as in `pointer.rhm`), a multi-case
   `fun`, or `~priority fallback` on the general one (`void.rhm`,
   `complex.rhm`, `generic_ops.rhm`).
-- A pattern that fails, a false `~when`, or a failed `~where` raises
-  `Exn.Fail.Concretize.Recoverable`, and dispatch moves on to the next
-  overload. `specl.assert` and `specl.error` raise a plain
-  `Exn.Fail.Concretize`, which ends dispatch with an error. Use patterns and
+- A pattern that fails, a false `~when`, or a failed `~where` calls
+  `reject(reason)`, and dispatch moves on to the next overload. `specl.assert`
+  and `specl.error` throw a `Rejection`, which ends dispatch with an error (see
+  "Errors and caches" in `compiler.md`). Use patterns and
   guards to choose an overload, and asserts to reject bad input once one is
-  chosen. A new `specl_bind` form likewise signals a non-match with a
-  `Recoverable` (see the `!` form's `pack_decomposition` in
-  `kernel/specl_bind_forms.rhm`).
+  chosen. A new `specl_bind` form likewise signals a non-match with `reject`,
+  usually of a `reject.PatternMismatch("a(n) ... type", target)`. If it has
+  patterns for the target's parts, build it with `specl_bind_meta.pack_destructuring`,
+  not `pack_decomposition`, so that a failure in a part counts as a near miss
+  (see `kernel/core_type_forms.rhm`).
 - With a declared result type, a method's body is concretized only when the JIT
   links it, so an error in the body can't make dispatch fall back to another
   overload; it surfaces later. Put applicability conditions in patterns and

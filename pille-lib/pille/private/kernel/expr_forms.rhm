@@ -61,7 +61,7 @@ export pille_expr.macro '$lhs :: $(rhs :: specl_expr_meta.AfterInfixParsed('::')
                specl_expr_meta.pack_implicitly_annotated(
                  rhs,
                  specl_type_annot))),
-           $(rhs.srcloc()))')
+           $(lhs.srcloc()))')
       .relocate_span([lhs, op, rhs]),
     '$rhs.tail ...')
 
@@ -69,9 +69,9 @@ meta syntax_class pille_expr_meta.AnnotOp:
   kind: ~sequence
 | '$(bound_as pille_expr_meta.space: '::')'
 
-fun concretize_annotated(lhs :~ Expr, rhs, rhs_srcloc):
+fun concretize_annotated(lhs :~ Expr, rhs, lhs_srcloc):
   let (lhs_type, lhs_low) = lhs.unpack_rvalue()
-  let coe = resolve_coercer(lhs_type, rhs)
+  let coe = resolve_coercer(~srcloc: lhs_srcloc, lhs_type, rhs)
   Expr.Rvalue(
     ~type: rhs,
     ~lower: fun(env): coe(env, lhs_low(env)))
@@ -131,21 +131,35 @@ export pille_expr.macro '$lhs := $rhs':
     'concretize_assignment(
        $(pille_expr_meta.unpack_concretize(lhs)),
        $(pille_expr_meta.unpack_concretize(rhs)),
-       $(lhs.srcloc()))')
+       $(lhs.srcloc()),
+       $(rhs.srcloc()))')
 
 meta syntax_class pille_expr_meta.AssignOp:
   kind: ~sequence
 | '$(bound_as pille_expr_meta.space: ':=')'
 
-fun concretize_assignment(lhs :~ Expr, rhs :~ Expr, lhs_srcloc):
+class NotAssignable(
+  srcloc :: maybe(Srcloc),
+  ~is_inout_arg: is_inout_arg :: Boolean = #false,
+):
+  implements reject.Reason
+
+  override report():
+    reject.Report(
+      ~srcloc,
+      "expression is not assignable",
+      ~details: if is_inout_arg | ["passed to a method as 'inout'"] | [])
+
+fun concretize_assignment(lhs :~ Expr, rhs :~ Expr, lhs_srcloc, rhs_srcloc):
   try ~escape_as ret:
-    let assign_method_concr :~ Overload.Concretized = try:
-      resolve_overload(
-        lhs.type,
-        unique_member.symbol(assign),
-        [rhs.type])
-      ~catch exn :: Exn.Fail.Concretize.Recoverable:
-        ret(concretize_raw_assignment(lhs, rhs, lhs_srcloc))
+    let assign_method_concr :~ Overload.Concretized:
+      reject.recover:
+        resolve_overload(
+          lhs.type,
+          unique_member.symbol(assign),
+          [rhs.type])
+      | _:
+          ret(concretize_raw_assignment(lhs, rhs, lhs_srcloc, rhs_srcloc))
 
     let rhs_low = rhs.lower_rvalue
     let call_low = assign_method_concr.lower_call
@@ -160,10 +174,7 @@ fun concretize_assignment(lhs :~ Expr, rhs :~ Expr, lhs_srcloc):
           #false
     | 1:
         guard.let lhs :: Expr.Lvalue = lhs
-        | error(
-            ~srcloc: lhs_srcloc,
-            ~exn: Exn.Fail.Concretize.Recoverable,
-            "expression is not assignable")
+        | reject(NotAssignable(lhs_srcloc))
         let lhs_coords_low = lhs.lower_coordinates
         let lhs_read_low = lhs.lower_read
         let lhs_write_low = lhs.lower_write
@@ -176,20 +187,17 @@ fun concretize_assignment(lhs :~ Expr, rhs :~ Expr, lhs_srcloc):
           #false
     | _:
         error(
-          ~exn: Exn.Fail.Concretize,
+          ~exn: Rejection,
           "'$assign' method cannot take new value as 'inout'")
 
     Expr.Rvalue(~type: VoidType(), ~lower)
 
-fun concretize_raw_assignment(lhs :~ Expr, rhs :~ Expr, lhs_srcloc):
+fun concretize_raw_assignment(lhs :~ Expr, rhs :~ Expr, lhs_srcloc, rhs_srcloc):
   let (rhs_type, rhs_low) = rhs.unpack_rvalue()
-  let rhs_coe = resolve_coercer(rhs_type, lhs.type)
+  let rhs_coe = resolve_coercer(~srcloc: rhs_srcloc, rhs_type, lhs.type)
 
   guard.let lhs :: Expr.Lvalue = lhs
-  | error(
-      ~srcloc: lhs_srcloc,
-      ~exn: Exn.Fail.Concretize.Recoverable,
-      "expression is not assignable")
+  | reject(NotAssignable(lhs_srcloc))
 
   let lhs_coordinates_low = lhs.lower_coordinates
   let lhs_write_low = lhs.lower_write
@@ -263,8 +271,10 @@ meta:
 export pille_expr.macro
 | '$lhs . $(member :: pille_expr_meta.MemberName) ($(arg :: pille_expr_meta.Parsed), ...)':
     ~order: member_access
+    ~all_stx: stx
     pille_expr_meta.pack_concretize(
       'concretize_method_call(
+         $(stx.srcloc()),
          $(pille_expr_meta.unpack_concretize(lhs)),
          $(member.symbol_expr),
          [$(pille_expr_meta.unpack_concretize(arg)), ...],
@@ -272,8 +282,10 @@ export pille_expr.macro
          [$(arg.srcloc()), ...])')
 
 | '$lhs . $(member :: pille_expr_meta.MemberName)':
+    ~all_stx: stx
     pille_expr_meta.pack_concretize(
       'concretize_property_ref(
+         $(stx.srcloc()),
          $(pille_expr_meta.unpack_concretize(lhs)),
          $(member.symbol_expr))')
 
@@ -305,8 +317,10 @@ export pille_expr.macro
 export pille_expr.macro
 | '$lhs .$ $(member :: Identifier) ($(arg :: pille_expr_meta.Parsed), ...)':
     ~order: member_access
+    ~all_stx: stx
     pille_expr_meta.pack_concretize(
       'concretize_method_call(
+         $(stx.srcloc()),
          $(pille_expr_meta.unpack_concretize(lhs)),
          unique_member.symbol($member),
          [$(pille_expr_meta.unpack_concretize(arg)), ...],
@@ -314,8 +328,10 @@ export pille_expr.macro
          [$(arg.srcloc()), ...])')
 
 | '$lhs .$ $(member :: Identifier)':
+    ~all_stx: stx
     pille_expr_meta.pack_concretize(
       'concretize_property_ref(
+         $(stx.srcloc()),
          $(pille_expr_meta.unpack_concretize(lhs)),
          unique_member.symbol($member))')
 
@@ -333,6 +349,7 @@ export pille_expr.macro
          [])')
 
 fun concretize_method_call(
+  srcloc,
   receiver_concr :~ Expr,
   name,
   [arg_concr :~ Expr, ...],
@@ -341,6 +358,7 @@ fun concretize_method_call(
 ):
   let method_concr:
     resolve_overload(
+      ~srcloc,
       receiver_concr.type,
       name,
       [arg_concr.type, ...])
@@ -350,11 +368,10 @@ fun concretize_method_call(
       cond
       | method_concr.inout_mask bits.(?) idx:
           guard.let concr :: Expr.Lvalue = concr
-          | error(
-              ~exn: Exn.Fail.Concretize.Recoverable,
-              ~srcloc: [receiver_srcloc, arg_srcloc, ...][idx],
-              "expression is not assignable",
-              ~details: ["passed to a method as 'inout'"])
+          | reject(
+              NotAssignable(
+                [receiver_srcloc, arg_srcloc, ...][idx],
+                ~is_inout_arg: #true))
           [concr.lower_coordinates, concr.lower_read, concr.lower_write]
       | ~else:
           let (_, low) = concr.unpack_rvalue()
@@ -378,10 +395,11 @@ fun concretize_method_call(
           out_val_idx + 1
         result)
 
-fun concretize_property_ref(receiver_concr :~ Expr, name):
+fun concretize_property_ref(srcloc, receiver_concr :~ Expr, name):
   try ~escape_as esc:
     let read_concr:
       resolve_overload(
+        ~srcloc,
         receiver_concr.type,
         ReadSelector(name),
         [])
@@ -390,19 +408,19 @@ fun concretize_property_ref(receiver_concr :~ Expr, name):
 
     guard read_concr.inout_mask == 0
     | error(
-        ~exn: Exn.Fail.Concretize,
+        ~exn: Rejection,
         "property reader cannot take receiver as 'inout'",
         error.val(~label: "type", receiver_concr.type),
         error.val(~label: "property", name))
 
     try ~escape_as readonly:
       let write_concr :~ Overload.Concretized:
-        try:
+        reject.recover:
           resolve_overload(
             receiver_concr.type,
             WriteSelector(name),
             [read_concr.result_type])
-          ~catch _ :: Exn.Fail.Concretize.Recoverable:
+        | _:
             readonly()
 
       let write_low = write_concr.lower_call
@@ -441,7 +459,7 @@ fun concretize_property_ref(receiver_concr :~ Expr, name):
                 receiver_write_low(env, receiver_coords, new_receiver_val))
       | _:
           error(
-            ~exn: Exn.Fail.Concretize,
+            ~exn: Rejection,
             "property writer cannot take new value as 'inout'",
             error.val(~label: "type", receiver_concr.type),
             error.val(~label: "property", name))
@@ -492,12 +510,14 @@ meta syntax_class pille_expr_meta.InoutOp:
 export pille_expr.macro '$lhs #%index [$(key :: pille_expr_meta.Parsed), ...]':
   ~stronger_than: ~other
   ~associativity: ~left
+  ~all_stx: stx
   pille_expr_meta.pack_concretize(
     'concretize_index(
+       $(stx.srcloc()),
        $(pille_expr_meta.unpack_concretize(lhs)),
        [$(pille_expr_meta.unpack_concretize(key)), ...])')
 
-fun concretize_index(receiver_concr :~ Expr, [key_concr :~ Expr, ...]):
+fun concretize_index(srcloc, receiver_concr :~ Expr, [key_concr :~ Expr, ...]):
   let [[key_type, key_low], ...]:
     [List.of_values(key_concr.unpack_rvalue()),
      ...]
@@ -505,6 +525,7 @@ fun concretize_index(receiver_concr :~ Expr, [key_concr :~ Expr, ...]):
   try ~escape_as esc:
     let read_concr:
       resolve_overload(
+        ~srcloc,
         receiver_concr.type,
         unique_member.symbol(index_read),
         [key_type, ...])
@@ -513,17 +534,17 @@ fun concretize_index(receiver_concr :~ Expr, [key_concr :~ Expr, ...]):
 
     guard read_concr.inout_mask == 0
     | error(
-        ~exn: Exn.Fail.Concretize,
+        ~exn: Rejection,
         "'$index_read' method cannot have 'inout' arguments")
 
     try ~escape_as readonly:
       let write_concr :~ Overload.Concretized:
-        try:
+        reject.recover:
           resolve_overload(
             receiver_concr.type,
             unique_member.symbol(index_write),
             [key_type, ..., read_concr.result_type])
-          ~catch _ :: Exn.Fail.Concretize.Recoverable:
+        | _:
             readonly()
 
       let write_low = write_concr.lower_call
@@ -566,7 +587,7 @@ fun concretize_index(receiver_concr :~ Expr, [key_concr :~ Expr, ...]):
                 receiver_write_low(env, receiver_coords, new_receiver_val))
       | _:
           error(
-            ~exn: Exn.Fail.Concretize,
+            ~exn: Rejection,
             "'$index_write' method cannot take key or new value as 'inout'")
 
     let (_, receiver_low) = receiver_concr.unpack_rvalue()

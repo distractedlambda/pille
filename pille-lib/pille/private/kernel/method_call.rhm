@@ -13,27 +13,42 @@ export fun resolve_overload(
   arg_types :: [Type, ...],
 ) :~ Overload.Concretized:
   let compiler = Compiler.require_current()
-  try ~escape_as esc:
-    match values(receiver_type, arg_types)
-    | (SpeclType(receiver), [SpeclType(arg), ...]):
-        try:
-          esc <| block:
-            let result = SpeclOverload.dispatch(
-              ~srcloc,
-              compiler.specl_overloads,
-              receiver,
-              selector,
-              [arg, ...])
-            Overload.Concretized(
-              ~result_type: SpeclType(result),
-              ~lower_call: fun(_, _): [#false])
-          ~catch _ :: Exn.Fail.Concretize.Recoverable:
-            #void
-    | (_, _):
-        #void
+
+  fun dispatch_regular():
     Overload.dispatch(
       ~srcloc,
       compiler.overloads,
       receiver_type,
       selector,
       arg_types)
+
+  match values(receiver_type, arg_types)
+  | (SpeclType(receiver), [SpeclType(arg), ...]):
+      try ~escape_as esc:
+        let result:
+          reject.recover:
+            SpeclOverload.dispatch(
+              ~srcloc,
+              compiler.specl_overloads,
+              receiver,
+              selector,
+              [arg, ...])
+          | specl_reason:
+              esc <| reject.recover:
+                dispatch_regular()
+              | reason:
+                  reject(merge_reasons(specl_reason, reason))
+        Overload.Concretized(
+          ~result_type: SpeclType(result),
+          ~lower_call: fun(_, _): [#false])
+  | (_, _):
+      dispatch_regular()
+
+// Reports the specl overloads that were tried along with the regular ones
+fun merge_reasons(specl_reason :~ reject.Reason, reason :~ reject.Reason) :~ reject.Reason:
+  match values(specl_reason, reason)
+  | (reject.NoApplicableOverload(~srcloc: _, ~signature: _, ~candidates: specl_candidates),
+     regular :: reject.NoApplicableOverload):
+      regular.also_tried(specl_candidates)
+  | (_, _):
+      reason

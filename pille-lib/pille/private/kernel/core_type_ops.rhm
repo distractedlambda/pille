@@ -23,16 +23,12 @@ SpeclOverload.register(
     unique_member.symbol(call),
   ~impl:
     fun(receiver, args :~ List):
-      specl_bind.compile(
-        _ :: function,
-        receiver,
-        block:
-          let (arities, _, _) = Function.arity(receiver)
-          guard arities bits.(?) args.length()
-          | error(
-              ~exn: Exn.Fail.Concretize.Recoverable,
-              "wrong number of arguments in call")
-          receiver(&args)))
+      guard.let receiver :: Function = receiver
+      | reject(reject.Candidate.WrongReceiver())
+      let (arities, _, _) = Function.arity(receiver)
+      guard arities bits.(?) args.length()
+      | reject(reject.Candidate.WrongArity(~arity_mask: arities, ~actual: args.length()))
+      receiver(&args))
 
 //==============================================================================
 // Tuple `$assign` implementation
@@ -41,19 +37,24 @@ Overload.register(
     unique_member.symbol(assign),
   ~concretizer:
     fun(receiver_type, arg_types :~ [Type, ...]):
-      guard.let receiver_type :: TupleType = receiver_type | #false
-      guard.let [arg_type] = arg_types | #false
-      let arg_coe = resolve_coercer(arg_type, receiver_type)
+      guard.let receiver_type :: TupleType = receiver_type
+      | reject(reject.Candidate.WrongReceiver())
+      guard.let [arg_type] = arg_types
+      | reject(reject.Candidate.WrongArity(~arity_mask: 0b10, ~actual: arg_types.length()))
+      let arg_coe:
+        reject.Candidate.in_argument(0, _) <| fun():
+          resolve_coercer(arg_type, receiver_type)
       let [slot, ...] = receiver_type.slots
       let [lower_elem_update, ...] = for List (elem_type in receiver_type.elements):
         try ~escape_as esc:
-          let assign_method_concr :~ Overload.Concretized = try:
-            resolve_overload(
-              elem_type,
-              unique_member.symbol(assign),
-              [elem_type])
-            ~catch _ :: Exn.Fail.Concretize.Recoverable:
-              esc(fun(_, _, arg_elem_val): arg_elem_val)
+          let assign_method_concr :~ Overload.Concretized:
+            reject.recover:
+              resolve_overload(
+                elem_type,
+                unique_member.symbol(assign),
+                [elem_type])
+            | _:
+                esc(fun(_, _, arg_elem_val): arg_elem_val)
           let call_low = assign_method_concr.lower_call
           match assign_method_concr.inout_mask
           | 0:
@@ -66,7 +67,7 @@ Overload.register(
                 new_elem_val
           | _:
               error(
-                ~exn: Exn.Fail.Concretize,
+                ~exn: Rejection,
                 "'$assign' method cannot take new value as 'inout'")
       Overload.Concretized(
         ~result_type:
@@ -94,12 +95,17 @@ specl.method (AnyTuple as α).ElementAt(idx :: nat):
   #%rhombus(α, idx):
     let TupleType(element_types) = α
     guard idx < element_types.length()
-    | error(
-        ~exn: Exn.Fail.Concretize.Recoverable,
-        "tuple element index out of bounds",
-        error.val(~label: "tuple type", α),
-        error.val(~label: "index", idx))
+    | reject(TupleIndexOutOfBounds(α, idx))
     element_types[idx]
+
+class TupleIndexOutOfBounds(type :: Type, index :: Nat):
+  implements reject.Reason
+
+  override report():
+    reject.Report(
+      "tuple element index out of bounds",
+      error.val(~label: "tuple type", type),
+      error.val(~label: "index", index))
 
 //==============================================================================
 // `$coerce_to` impl for initializer expressions
@@ -108,13 +114,18 @@ Overload.register(
     unique_member.symbol(coerce_to),
   ~concretizer:
     fun(receiver_type, arg_types :~ [Type, ...]):
-      guard.let InitExprType(selector, init_arg_types) = receiver_type | #false
-      guard.let [SpeclType(tgt :: Type) as tgt_specl] = arg_types | #false
+      guard.let InitExprType(selector, init_arg_types) = receiver_type
+      | reject(reject.Candidate.WrongReceiver())
+      guard.let [arg_type] = arg_types
+      | reject(reject.Candidate.WrongArity(~arity_mask: 0b10, ~actual: arg_types.length()))
+      guard.let SpeclType(tgt :: Type) as tgt_specl = arg_type
+      | reject(
+          reject.Candidate.WrongArgument(
+            0,
+            reject.PatternMismatch("a Specl type", arg_type)))
       let init_ovl = resolve_overload(tgt_specl, selector, init_arg_types)
       guard init_ovl.inout_mask == 0
-      | error(
-          ~exn: Exn.Fail.Concretize.Recoverable,
-          "initializer expressions cannot supply 'inout' arguments")
+      | reject(InoutInitializer())
       let init_res_coe = resolve_coercer(init_ovl.result_type, tgt)
       Overload.Concretized(
         ~result_type:
@@ -126,3 +137,9 @@ Overload.register(
             let init_arg_vals = [lowering.packing.get(recv_val, init_arg_slot), ...]
             let [init_res_val] = init_ovl_low(env, [#false, &init_arg_vals])
             [init_res_coe(env, init_res_val)]))
+
+class InoutInitializer():
+  implements reject.Reason
+
+  override report():
+    reject.Report("initializer expressions cannot supply 'inout' arguments")

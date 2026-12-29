@@ -12,8 +12,27 @@ import:
   pille/concretize open
   rhombus/delay open
 
+export only_space namespace:
+  reject
+
 //==============================================================================
 export unique_member unify_with
+
+//==============================================================================
+class reject.NoUnifiedType(
+  ~srcloc: srcloc :: maybe(Srcloc) = #false,
+  ~types: types :: [Type, ...],
+  ~forward: forward :: reject.NoApplicableOverload,
+  ~reverse: reverse :: reject.NoApplicableOverload,
+):
+  implements reject.Reason
+
+  override report():
+    reject.Report(
+      ~srcloc,
+      "types cannot be unified",
+      ~causes: [(each forward.near_misses() ++ reverse.near_misses()).report(), ...],
+      error.vals(~label: "types", &types))
 
 //==============================================================================
 export fun eval_unify(
@@ -26,7 +45,7 @@ export fun eval_unify(
     unless res is_a Type
     | error(
         ~srcloc,
-        ~exn: Exn.Fail.Concretize,
+        ~exn: Rejection,
         "result of '$unify_with' method must be a type",
         error.val(~label: "first type", fst),
         error.val(~label: "second type", snd),
@@ -40,27 +59,28 @@ export fun eval_unify(
       guard !(fst === snd)
       | fst
       try ~escape_as esc:
-        let fwd_res = try:
-          eval_oneway(fst, snd)
-          ~catch fwd_exn :: Exn.Fail.Concretize.Recoverable:
-            try:
-              esc <| eval_oneway(snd, fst)
-              ~catch rev_exn :: Exn.Fail.Concretize.Recoverable:
-                error(
-                  ~srcloc,
-                  ~exn: Exn.Fail.Concretize.Recoverable,
-                  "types cannot be unified",
-                  error.vals(~label: "types", [fst, snd]),
-                  error.cause(fwd_exn),
-                  error.cause(rev_exn))
-        let rev_res = try:
-          eval_oneway(snd, fst)
-          ~catch _ :: Exn.Fail.Concretize.Recoverable:
-            esc(fwd_res)
+        let fwd_res:
+          reject.recover:
+            eval_oneway(fst, snd)
+          | fwd_reason:
+              reject.recover:
+                esc <| eval_oneway(snd, fst)
+              | rev_reason:
+                  reject(
+                    reject.NoUnifiedType(
+                      ~srcloc,
+                      ~types: [fst, snd],
+                      ~forward: fwd_reason,
+                      ~reverse: rev_reason))
+        let rev_res:
+          reject.recover:
+            eval_oneway(snd, fst)
+          | _:
+              esc(fwd_res)
         unless fwd_res === rev_res
         | error(
             ~srcloc,
-            ~exn: Exn.Fail.Concretize,
+            ~exn: Rejection,
             "type unification is non-commutative",
             ~details: ["changing the order of inputs types changes the result"],
             error.vals(~label: "types", [fst, snd]),

@@ -13,7 +13,7 @@ export specl.fun specl.error(message :: string):
       rhombus/static open
       pille/concretize open
     error(
-      ~exn: Exn.Fail.Concretize,
+      ~exn: Rejection,
       message)
 
 //==============================================================================

@@ -22,6 +22,10 @@ racket pille/pille/tests/pointer_hosted.rhm     # same tests, no summary line
   old compiled code.
 - Tests run in the module body, so `racket <file>` runs them too. That's
   handy together with `PLTSTDERR` (see `debugging.md`).
+- **Pass `--configure-runtime` when naming several files.** Given more than one
+  path, `raco test` doesn't configure each file's language, so error messages
+  print values as Racket does (`(IntType ... 32)`, not `Int(32)`), and tests of
+  messages fail (`rejection.rhm`). One file or one directory is fine without it.
 - `raco test` counts each `test:` in a testsuite file once per UB policy, so
   the total is three times the number of `test:` blocks there.
 
@@ -49,7 +53,7 @@ test:
     work.
   - `~expect_panic`: the body must panic.
   - `~expect_concr_fail`: the body must fail concretization
-    (`Exn.Fail.Concretize`), e.g. a type error. It can't be combined with
+    (`Rejection`, from `pille/concretize`), e.g. a type error. It can't be combined with
     `~expect_panic`.
 - The body is Pille code, compiled as `hosted.pille: body`. Its value is
   discarded; the test passes if the body finishes (or panics, or fails
@@ -112,9 +116,10 @@ raises "Rhombus interop unsupported".
   (which extends `Exn.Fail`), so `~throws "message"` checks a panic's message,
   just as it checks a concretization error's (`~throws "no applicable
   overload"`). `~throws` looks for its string anywhere in the message, and a
-  "no applicable overload" error lists why each overload didn't apply under
-  "caused by:", so a test can match one of those reasons instead
-  (`~throws "negated sub-binding matches"` in `pointer_hosted.rhm`).
+  "no applicable overload" error lists the candidates and why each didn't apply,
+  so a test can match one of those reasons instead (`~throws "type matches
+  negated pattern"` in `pointer_hosted.rhm`). `rejection.rhm` tests the messages
+  themselves: which candidates are listed, and where errors point.
 - **The JIT sees only overloads defined before it was created.** A `Compiler`
   snapshots the global overload tables when it's constructed, and the global
   JIT linker is created by the first `hosted.pille` call (or by

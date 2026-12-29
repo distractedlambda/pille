@@ -3,10 +3,13 @@
 import:
   "../util/equatable_by_identity.rhm" open
   "caches.rhm"
-  "exn.rhm" open
+  "rejection.rhm" open
   "repr.rhm" open
   ffi open
   pille/llvm
+
+export only_space namespace:
+  reject
 
 //==============================================================================
 export class Type():
@@ -62,9 +65,24 @@ export class Type():
       fun(): compute_rhombus_interop())
 
   protected method compute_rhombus_interop() :: RhombusInteropSpec:
-    error(
-      ~exn: Exn.Fail.Concretize.Recoverable,
-      "Rhombus interop unsupported",
-      error.val(~label: "type", this))
+    reject(reject.InteropUnsupported(this))
 
   private field cached_rhombus_interop = caches.unkeyed.init()
+
+//==============================================================================
+class reject.InteropUnsupported(
+  type :: Type,
+  cause :: maybe(reject.Reason) = #false,
+):
+  implements reject.Reason
+
+  override report():
+    reject.Report(
+      "Rhombus interop unsupported",
+      ~causes: if cause | [cause!!.report()] | [],
+      error.val(~label: "type", type))
+
+//==============================================================================
+// What to call a specialization-time value in an error message
+fun reject.value_noun(value) :~ String:
+  if value is_a Type | "type" | "specialization value"

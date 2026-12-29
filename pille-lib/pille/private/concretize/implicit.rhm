@@ -3,9 +3,12 @@
 import:
   "../util/equatable_by_identity.rhm" open
   "caches.rhm"
-  "exn.rhm" open
   "expr.rhm" open
+  "rejection.rhm" open
   "type.rhm" open
+
+export only_space namespace:
+  reject
 
 class.together:
   class Species(
@@ -44,10 +47,7 @@ class.together:
 
     method resolve_value(env :: Map = current_env()) :: Expr:
       env.get(this, _) <| fun():
-        error(
-          ~exn: Exn.Fail.Concretize.Recoverable,
-          "no value bound for implicit",
-          error.val(~label: "implicit", this))
+        reject(reject.MissingImplicit(this))
 
     method with_value(
       value :: Expr,
@@ -68,6 +68,14 @@ class.together:
             PrintDesc.concat(species.display_name, "("),
             [rec(idx), ...],
             ")")
+
+class reject.MissingImplicit(key :: ImplicitKey):
+  implements reject.Reason
+
+  override report():
+    reject.Report(
+      "no value bound for implicit",
+      error.val(~label: "implicit", key))
 
 export ImplicitKey
 alias 'ImplicitKey.Species': 'Species'

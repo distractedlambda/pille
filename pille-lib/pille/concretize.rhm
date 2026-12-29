@@ -10,13 +10,15 @@ decl.macro 'reexport: $path; ...':
      ...'
 
 reexport:
-  "private/concretize/exn.rhm"
+  "private/concretize/candidate.rhm"
   "private/concretize/expr.rhm"
   "private/concretize/implicit.rhm"
   "private/concretize/memory_layout.rhm"
   "private/concretize/overload.rhm"
   "private/concretize/priority.rhm"
+  "private/concretize/rejection.rhm"
   "private/concretize/repr.rhm"
+  "private/concretize/selector.rhm"
   "private/concretize/specl_overload.rhm"
   "private/concretize/type.rhm"
 

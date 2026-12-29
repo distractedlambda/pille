@@ -44,6 +44,7 @@ export labeled_expr.macro '#%parens ($(arg :: BlockArg), ...): $body':
         let $arg_ref_concr_id = concretize_let_ref(#'$arg_sym, Expr.type($arg_init_concr_id))
         ...
         concretize_labeled_block(
+          $(body.srcloc()),
           #'$lbl_sym,
           [#'$arg_sym, ...],
           [$arg_init_concr_id, ...],
@@ -63,6 +64,7 @@ export labeled_expr.macro '#%block: $body':
   '#'$lbl (): $body'
 
 fun concretize_labeled_block(
+  body_srcloc,
   name :~ Symbol,
   arg_names :~ [Symbol, ...],
   arg_inits :~ [Expr, ...],
@@ -70,11 +72,13 @@ fun concretize_labeled_block(
 ):
   let break_keys = MutableList[]
   let break_types = MutableList[]
+  let break_srclocs = MutableList[]
 
-  fun concretize_break(arg :~ Expr):
+  fun concretize_break(srcloc, arg :~ Expr):
     let key = Symbol.gen(to_string(name) ++ ".break_key")
     break_keys.add(key)
     break_types.add(arg.type)
+    break_srclocs.add(srcloc)
     Expr.Rvalue(
       ~type:
         NeverType(),
@@ -83,9 +87,9 @@ fun concretize_labeled_block(
         fun(env :~ Map):
           arg_low(env) |> env[key])
 
-  fun concretize_continue(arg :~ Expr, ...):
+  fun concretize_continue(srcloc, arg :~ Expr, ...):
     let [arg_low, ...] = [arg.lower_rvalue, ...]
-    let [arg_coe, ...] = [resolve_coercer(arg.type, (each arg_inits).type), ...]
+    let [arg_coe, ...] = [resolve_coercer(~srcloc, arg.type, (each arg_inits).type), ...]
     Expr.Rvalue(
       ~type:
         NeverType(),
@@ -107,9 +111,9 @@ fun concretize_labeled_block(
   let body :~ Expr = concretize_body(concretize_break, concretize_continue)
   let break_keys = break_keys.snapshot()
   let break_types :~ [Type, ...] = break_types.snapshot()
-  let result_type = eval_unify([body.type, &break_types])
-  let body_coe = resolve_coercer(body.type, result_type)
-  let break_coes = [resolve_coercer(each break_types, result_type), ...]
+  let result_type = eval_unify(~srcloc: body_srcloc, [body.type, &break_types])
+  let body_coe = resolve_coercer(~srcloc: body_srcloc, body.type, result_type)
+  let break_coes = [resolve_coercer(~srcloc: each break_srclocs.snapshot(), each break_types, result_type), ...]
 
   Expr.Rvalue(
     ~type:
@@ -207,6 +211,7 @@ export pille_expr.macro 'continue $(target :: label_meta.Resolve) $(_ :: MaybeCo
       stx)
   pille_expr_meta.pack_concretize(
     '$(target.continue_id)(
+       $(stx.srcloc()),
        $(pille_expr_meta.unpack_concretize(arg)),
        ...)')
 
@@ -224,5 +229,6 @@ meta:
         '#void'
 
 export pille_expr.macro 'break $(target :: label_meta.Resolve) $(value :: BreakValue)':
+  ~all_stx: stx
   pille_expr_meta.pack_concretize(
-    '$(target.break_id)($(pille_expr_meta.unpack_concretize(value)))')
+    '$(target.break_id)($(stx.srcloc()), $(pille_expr_meta.unpack_concretize(value)))')

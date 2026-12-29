@@ -1,0 +1,203 @@
+#lang rhombus/static/and_meta
+
+import:
+  "rejection.rhm" open
+  "selector.rhm" open
+
+export only_space namespace:
+  reject
+
+//==============================================================================
+// An overload, or a case of a specl form, that was tried and rejected. An
+// overload that stands for many definitions can itself reject with a
+// `reject.Candidate`, to give the location of the definition that's relevant.
+class reject.Candidate(
+  srcloc :: maybe(Srcloc),
+  reason :: reject.Reason,
+):
+  implements reject.Reason
+
+  // Whether the receiver is at least the right kind of thing
+  property is_relevant :~ Boolean:
+    match reason
+    | wrong :: reject.Candidate.WrongReceiver: wrong.is_near
+    | _: #true
+
+  // Whether only a condition or the body stood in the way
+  property signature_matched :~ Boolean:
+    reason !is_a (reject.Candidate.WrongReceiver
+                    || reject.Candidate.WrongArity
+                    || reject.Candidate.WrongArgument)
+
+  override report(~what: what :: String = "candidate") :~ reject.Report:
+    let report = reason.report()
+    let loc = srcloc || report.srcloc
+    report with (
+      srcloc = #false,
+      extra_srclocs = [srcloc, report.srcloc].filter(~keep: values) ++ report.extra_srclocs,
+      heading = if loc | @str{@what at @(loc!!.to_report_string())} | what)
+
+// Keeps a reason that's already a `reject.Candidate` as it is, because wrapping
+// it again would hide the more specific location, and which stage failed.
+fun reject.Candidate.from_reason(
+  srcloc :: maybe(Srcloc),
+  reason :: reject.Reason,
+) :~ reject.Candidate:
+  match reason
+  | candidate :: reject.Candidate: candidate
+  | _: reject.Candidate(srcloc, reason)
+
+//==============================================================================
+// Wraps a reason for not matching a pattern, where the target is the right kind
+// of thing, and only a nested pattern, a side condition, or a `where` failed.
+class reject.PartialMatch(reason :: reject.Reason):
+  implements reject.Reason
+
+  override report():
+    reason.report()
+
+class reject.NoMatchingAlternative(
+  srcloc :: maybe(Srcloc),
+  reasons :: [reject.Reason, ...],
+):
+  implements reject.Reason
+
+  override report():
+    reject.Report(
+      ~srcloc,
+      "no matching alternative",
+      ~causes:
+        for List (reason in reasons):
+          let report = reason.report()
+          report with (heading = "alternative"))
+
+fun is_partial_match(reason :~ reject.Reason) :~ Boolean:
+  match reason
+  | _ :: reject.PartialMatch: #true
+  | reject.NoMatchingAlternative(_, reasons):
+      for any (reason in reasons): is_partial_match(reason)
+  | _: #false
+
+//==============================================================================
+class reject.Candidate.WrongReceiver(cause :: maybe(reject.Reason) = #false):
+  implements reject.Reason
+
+  property is_near :~ Boolean:
+    match cause
+    | reason!!: is_partial_match(reason)
+    | #false: #false
+
+  override report():
+    match cause
+    | reason!!:
+        let report = reason.report()
+        report with (message = "receiver: " ++ report.message)
+    | #false:
+        reject.Report("receiver does not match")
+
+//==============================================================================
+class reject.Candidate.WrongArity(
+  // Bit `n` is set if `n` arguments are accepted, as for `Function.arity`
+  ~arity_mask: arity_mask :: Int,
+  ~actual: actual :: Nat,
+):
+  implements reject.Reason
+
+  property expected :~ String:
+    if arity_mask < 0
+    | // Any number of arguments, from some point on
+      let mutable least = 0
+      while !(arity_mask bits.(?) least): least := least + 1
+      "at least " +& least
+    | let arities:
+        for List (n in 0..bits.length(arity_mask)):
+          keep_when arity_mask bits.(?) n
+          to_string(n)
+      String.join(arities, " or ")
+
+  override report():
+    reject.Report(
+      "wrong number of arguments",
+      error.text(~label: "expected", expected),
+      error.val(~label: "given", actual))
+
+//==============================================================================
+// `index` counts from 0, without the receiver
+class reject.Candidate.WrongArgument(index :: Nat, cause :: reject.Reason):
+  implements reject.Reason
+
+  override report():
+    let report = cause.report()
+    report with (message = @str{argument @(index + 1): @report.message})
+
+//==============================================================================
+// The signature matched, but the body didn't concretize
+class reject.Candidate.BodyRejected(cause :: reject.Reason):
+  implements reject.Reason
+
+  override report():
+    let report = cause.report()
+    report with (message = "in body: " ++ report.message)
+
+//==============================================================================
+fun reject.Candidate.in_argument(
+  index :: Nat,
+  thunk :: Function.of_arity(0),
+) :~ Any.like_result(thunk):
+  reject.recover:
+    thunk()
+  | reason:
+      reject(reject.Candidate.WrongArgument(index, reason))
+
+//==============================================================================
+// Calls `proc` with a function that it uses to say how to wrap the reasons of
+// the rejections that follow.
+fun reject.Candidate.staged(
+  proc :: Function.of_arity(1),
+) :~ Any.like_result(proc):
+  let mutable wrap :~ Function.of_arity(1) = values
+  reject.recover:
+    proc(fun(new_wrap): wrap := new_wrap)
+  | reason:
+      reject(wrap(reason))
+
+//==============================================================================
+class reject.NoApplicableOverload(
+  ~srcloc: srcloc :: maybe(Srcloc) = #false,
+  ~signature: signature :: CallSignature,
+  ~candidates: candidates :: [reject.Candidate, ...],
+):
+  implements reject.Reason
+
+  override report():
+    reject.Report(
+      ~srcloc,
+      "no applicable overload",
+      ~causes:
+        for List (candidate in candidates):
+          keep_when candidate.is_relevant
+          candidate.report(),
+      & signature.clauses())
+
+  // The candidates that were rejected only by a condition or by their body
+  method near_misses() :~ [reject.Candidate, ...]:
+    candidates.filter(~keep: reject.Candidate.signature_matched)
+
+  method also_tried(others :: [reject.Candidate, ...]) :~ reject.NoApplicableOverload:
+    reject.NoApplicableOverload(~srcloc, ~signature, ~candidates: others ++ candidates)
+
+//==============================================================================
+// None of a specl form's cases matched
+class reject.NoMatchingCase(
+  ~srcloc: srcloc :: maybe(Srcloc) = #false,
+  ~clauses: clauses :: [error.Clause, ...] = [],
+  ~candidates: candidates :: [reject.Candidate, ...],
+):
+  implements reject.Reason
+
+  override report():
+    reject.Report(
+      ~srcloc,
+      "no matching case",
+      ~causes: [(each candidates).report(~what: "case"), ...],
+      & clauses)

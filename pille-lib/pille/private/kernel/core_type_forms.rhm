@@ -46,17 +46,14 @@ export specl.fun Int(width :: pos_int):
     IntType(width)
 
 export specl_bind.macro 'Int($(width :: specl_bind_meta.Parsed))':
-  specl_bind_meta.pack_decomposition('int_extractor', [width])
+  specl_bind_meta.pack_destructuring('int_extractor', [width])
 
 export specl.annot Int:
   matching(Int(_))
 
 fun int_extractor(target):
   guard.let IntType(width) = target
-  | error(
-      ~exn: Exn.Fail.Concretize.Recoverable,
-      "binding requires an Int type",
-      error.val(~label: "target", target))
+  | reject(reject.PatternMismatch("an Int type", target))
   width
 
 //==============================================================================
@@ -68,14 +65,11 @@ export specl.annot UInt:
   matching(UInt(_))
 
 export specl_bind.macro 'UInt($(width :: specl_bind_meta.Parsed))':
-  specl_bind_meta.pack_decomposition('uint_extractor', [width])
+  specl_bind_meta.pack_destructuring('uint_extractor', [width])
 
 fun uint_extractor(target):
   guard.let UIntType(width) = target
-  | error(
-      ~exn: Exn.Fail.Concretize.Recoverable,
-      "binding requires a UInt type",
-      error.val(~label: "target", target))
+  | reject(reject.PatternMismatch("a UInt type", target))
   width
 
 //==============================================================================
@@ -100,17 +94,14 @@ export specl.fun Specl(value):
     SpeclType(value)
 
 export specl_bind.macro 'Specl($(value :: specl_bind_meta.Parsed))':
-  specl_bind_meta.pack_decomposition('specl_extractor', [value])
+  specl_bind_meta.pack_destructuring('specl_extractor', [value])
 
 export specl.annot Specl:
   matching(Specl(_))
 
 fun specl_extractor(target):
   guard.let SpeclType(value) = target
-  | error(
-      ~exn: Exn.Fail.Concretize.Recoverable,
-      "binding requires a Specl type",
-      error.val(~label: "target", target))
+  | reject(reject.PatternMismatch("a Specl type", target))
   value
 
 //==============================================================================
@@ -120,25 +111,18 @@ export specl.def Tuple:
       ~name: Tuple
       for (elem in elements):
         unless elem is_a Type // HACK
-        | error(
-            ~exn: Exn.Fail.Concretize.Recoverable,
-            error.annot_msg(),
-            error.val(elem),
-            error.annot("type"))
+        | reject(reject.UnsatisfiedAnnotation(#false, elem, "type"))
       TupleType(elements)
 
 export specl_bind.macro 'Tuple($(element :: specl_bind_meta.Parsed), ...)':
-  specl_bind_meta.pack_decomposition(
+  specl_bind_meta.pack_destructuring(
     'make_tuple_extractor($(Function.count(element, ...)))',
     [element, ...])
 
 fun make_tuple_extractor(length):
   fun(target):
     guard.let TupleType(elements when elements.length() == length) = target
-    | error(
-        ~exn: Exn.Fail.Concretize.Recoverable,
-        @str{binding requires a Tuple type with @length elements},
-        error.val(~label: "target", target))
+    | reject(reject.PatternMismatch(@str{a Tuple type with @length elements}, target))
     values(&elements)
 
 //==============================================================================
@@ -153,10 +137,7 @@ export specl.annot AnyTuple:
 
 fun any_tuple_extractor(target):
   guard.let TupleType(_) = target
-  | error(
-      ~exn: Exn.Fail.Concretize.Recoverable,
-      "binding requires a Tuple type",
-      error.val(~label: "target", target))
+  | reject(reject.PatternMismatch("a Tuple type", target))
   values()
 
 //==============================================================================
@@ -181,17 +162,14 @@ export specl.fun Simd(element :: Simd.Scalar, length :: pos_int):
 
 export specl_bind.macro 'Simd($(element :: specl_bind_meta.Parsed),
                               $(length :: specl_bind_meta.Parsed))':
-  specl_bind_meta.pack_decomposition('simd_extractor', [element, length])
+  specl_bind_meta.pack_destructuring('simd_extractor', [element, length])
 
 export specl.annot Simd:
   matching(Simd(_, _))
 
 fun simd_extractor(target):
   guard.let SimdType(element, length) = target
-  | error(
-      ~exn: Exn.Fail.Concretize.Recoverable,
-      "binding requires a Simd type",
-      error.val(~label: "target", target))
+  | reject(reject.PatternMismatch("a Simd type", target))
   values(element, length)
 
 //==============================================================================
@@ -237,7 +215,7 @@ export specl_bind.macro
     specl_bind_meta.pack_decomposition('any_init_expr_extractor')
 
 | '«InitExpr'$(dmn :: pille_expr_meta.DotMemberName)($(arg :: specl_bind_meta.Parsed), ...)'»':
-    specl_bind_meta.pack_decomposition(
+    specl_bind_meta.pack_destructuring(
       'make_init_expr_extractor(
          $dmn.symbol_expr,
          $(Function.count(arg, ...)))',
@@ -250,14 +228,14 @@ export specl_bind.macro
          0)')
 
 | '«InitExpr'$(_ :: pille_expr_meta.DotOp)($(arg :: specl_bind_meta.Parsed), ...)'»':
-    specl_bind_meta.pack_decomposition(
+    specl_bind_meta.pack_destructuring(
       'make_init_expr_extractor(
          unique_member.symbol(call),
          $(Function.count(arg, ...)))',
       [arg, ...])
 
 | '«InitExpr'$(_ :: pille_expr_meta.DotOp){$(arg :: specl_bind_meta.Parsed), ...}'»':
-    specl_bind_meta.pack_decomposition(
+    specl_bind_meta.pack_destructuring(
       'make_init_expr_extractor(
          unique_member.symbol(new),
          $(Function.count(arg, ...)))',
@@ -265,19 +243,13 @@ export specl_bind.macro
 
 fun any_init_expr_extractor(target):
   guard.let InitExprType(_, _) = target
-  | error(
-      ~exn: Exn.Fail.Concretize.Recoverable,
-      "binding requires an InitExpr type",
-      error.val(~label: "target", target))
+  | reject(reject.PatternMismatch("an InitExpr type", target))
   values()
 
 fun make_init_expr_extractor(selector, arity :~ Nat):
   fun(target):
     guard.let InitExprType(tgt_selector, tgt_args) = target
-    | error(
-        ~exn: Exn.Fail.Concretize.Recoverable,
-        "binding requires an InitExpr type",
-        error.val(~label: "target", target))
+    | reject(reject.PatternMismatch("an InitExpr type", target))
 
     unless selector == tgt_selector
     | let sel_desc = match selector
@@ -289,16 +261,10 @@ fun make_init_expr_extractor(selector, arity :~ Nat):
           ".{...}"
       | sym :: Symbol:
           "." ++ to_string(sym) ++ "(...)"
-      error(
-        ~exn: Exn.Fail.Concretize.Recoverable,
-        @str{binding requires an InitExpr(@sel_desc) type},
-        error.val(~label: "target", target))
+      reject(reject.PatternMismatch(@str{an InitExpr'@sel_desc' type}, target))
 
     unless arity == tgt_args.length()
-    | error(
-        ~exn: Exn.Fail.Concretize.Recoverable,
-        @str{binding requires an InitExpr type of arity @arity},
-        error.val(~label: "target", target))
+    | reject(reject.PatternMismatch(@str{an InitExpr type of arity @arity}, target))
 
     values(&tgt_args)
 

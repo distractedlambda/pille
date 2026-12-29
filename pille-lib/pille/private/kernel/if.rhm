@@ -15,13 +15,18 @@ import:
 export pille_expr.macro 'if $(test :: pille_expr_meta.Parsed)
                          | $(then :: Multi)
                          | $(else :: Multi)':
+  ~all_stx: stx
   pille_expr_meta.pack_concretize(
     'concretize_if(
+       $(stx.srcloc()),
+       $(test.srcloc()),
        $(pille_expr_meta.unpack_concretize(test)),
        fun(): pille_expr.concretize_body: $then,
        fun(): pille_expr.concretize_body: $else)')
 
 fun concretize_if(
+  srcloc,
+  test_srcloc,
   test :~ Expr,
   concretize_then :~ Function.assume_of(() -> Expr),
   concretize_else :~ Function.assume_of(() -> Expr),
@@ -42,15 +47,15 @@ fun concretize_if(
           body_low(env))
 
   // Apply boolean coercion
-  let test_coe = resolve_coercer(test_type, BooleanType())
+  let test_coe = resolve_coercer(~srcloc: test_srcloc, test_type, BooleanType())
   let test_low = fun(env): test_coe(env, test_low(env))
 
   let (then_type, then_low) = concretize_then().unpack_rvalue()
   let (else_type, else_low) = concretize_else().unpack_rvalue()
 
-  let result_type = eval_unify([then_type, else_type])
-  let coe_then = resolve_coercer(then_type, result_type)
-  let coe_else = resolve_coercer(else_type, result_type)
+  let result_type = eval_unify(~srcloc, [then_type, else_type])
+  let coe_then = resolve_coercer(~srcloc, then_type, result_type)
+  let coe_else = resolve_coercer(~srcloc, else_type, result_type)
 
   Expr.Rvalue(
     ~type: result_type,

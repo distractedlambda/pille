@@ -50,6 +50,7 @@ meta:
       field packed:
         specl_bind_meta.pack_conjunction(
           [specl_bind_meta.pack_side_condition(
+             ~source: test,
              specl_expr_meta.as_rhombus_expr(
                test)),
            ...])
@@ -57,6 +58,7 @@ meta:
   | '~when $(test :: Group)':
       field packed:
         specl_bind_meta.pack_side_condition(
+          ~source: test,
           specl_expr_meta.as_rhombus_expr(
             test))
 

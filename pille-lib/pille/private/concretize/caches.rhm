@@ -1,10 +1,13 @@
 #lang rhombus/static
 
 import:
-  "exn.rhm" open
+  "rejection.rhm" open
 
 def empty_token = Symbol.gen(#'empty)
 def busy_token = Symbol.gen(#'busy)
+
+// A cached rejection, repeated by every later lookup
+class Rejected(reason :: reject.Reason)
 
 export namespace unkeyed:
   export fun init() :: Any:
@@ -18,26 +21,30 @@ export namespace unkeyed:
     match get_cache()
     | t when t === empty_token:
         set_cache(busy_token)
-        let computed = try:
-          let computed = compute() // Force single result values here
-          computed
-          ~catch
-          | exn :: Exn.Fail.Concretize.Recoverable:
-              set_cache(exn)
-              throw exn
-          | exn:
-              set_cache(empty_token)
-              throw exn
+        let computed:
+          reject.recover:
+            try:
+              let computed = compute() // Force single result values here
+              computed
+              ~catch exn:
+                set_cache(empty_token)
+                throw exn
+          | reason:
+              set_cache(Rejected(reason))
+              reject(reason)
         set_cache(computed)
         computed
 
     | t when t === busy_token:
+        // Unrecoverable, because recovering could give an answer that depends on
+        // what was being computed already: a recursive call to a function without
+        // a result type would quietly fall through to another of its cases.
         error(
-          ~exn: Exn.Fail.Concretize,
+          ~exn: Rejection,
           "dependency cycle during concretization")
 
-    | exn :: Exn.Fail.Concretize.Recoverable:
-        throw exn
+    | Rejected(reason):
+        reject(reason)
 
     | value:
         value
@@ -61,25 +68,26 @@ export namespace keyed:
     match map.get(key, empty_token)
     | t when t === empty_token:
         map[key] := busy_token
-        let computed = try:
-          compute(key)
-          ~catch
-          | exn :: Exn.Fail.Concretize.Recoverable:
-              map[key] := exn
-              throw exn
-          | exn:
-              map.remove(key)
-              throw exn
+        let computed:
+          reject.recover:
+            try:
+              compute(key)
+              ~catch exn:
+                map.remove(key)
+                throw exn
+          | reason:
+              map[key] := Rejected(reason)
+              reject(reason)
         map[key] := computed
         computed
 
     | t when t === busy_token:
         error(
-          ~exn: Exn.Fail.Concretize,
+          ~exn: Rejection,
           "dependency cycle during concretization")
 
-    | exn :: Exn.Fail.Concretize.Recoverable:
-        throw exn
+    | Rejected(reason):
+        reject(reason)
 
     | value:
         value

@@ -54,13 +54,13 @@ check:
   let buf = make_buffer(1)
   hosted.pille(p :: RawPtr = buf):
     p.load(UInt(32), 0)
-  ~throws "target does not satisfy annotation"
+  ~throws "specialization value does not satisfy annotation"
 
 check:
   let buf = make_buffer(1)
   hosted.pille(p :: RawPtr = buf):
     p.store(1 :: UInt(32), 3)
-  ~throws "target does not satisfy annotation"
+  ~throws "specialization value does not satisfy annotation"
 
 check:
   let buf = make_buffer(2)
@@ -198,13 +198,13 @@ check:
   let buf = make_buffer(1)
   hosted.pille(p :: RawPtr = buf):
     p.store(5)
-  ~throws "negated sub-binding matches"
+  ~throws "type matches negated pattern"
 
 check:
   let buf = make_buffer(1)
   hosted.pille(p :: RawPtr = buf):
     p.store(#void, 4)
-  ~throws "negated sub-binding matches"
+  ~throws "type matches negated pattern"
 
 check:
   let buf = make_buffer(1)
@@ -233,51 +233,51 @@ check:
   hosted.pille(p :: RawPtr = buf):
     let q = PtrMut(Specl(5)){p}
     q[] := 5
-  ~throws "negated sub-binding matches"
+  ~throws "type matches negated pattern"
 
 check:
   // An erased type's stride is 0, so offsets and differences reject
   // pointers to erased types too.
   hosted.pille: Ptr(Void).null + 1
-  ~throws "negated sub-binding matches"
+  ~throws "type matches negated pattern"
 
 check:
   hosted.pille: Ptr(Void).null +! 1
-  ~throws "negated sub-binding matches"
+  ~throws "type matches negated pattern"
 
 check:
   hosted.pille: Ptr(Void).null +% 1
-  ~throws "negated sub-binding matches"
+  ~throws "type matches negated pattern"
 
 check:
   hosted.pille: PtrMut(Never).null - 1
-  ~throws "negated sub-binding matches"
+  ~throws "type matches negated pattern"
 
 check:
   hosted.pille: PtrMut(Never).null -! 1
-  ~throws "negated sub-binding matches"
+  ~throws "type matches negated pattern"
 
 check:
   hosted.pille: PtrMut(Never).null -% 1
-  ~throws "negated sub-binding matches"
+  ~throws "type matches negated pattern"
 
 check:
   hosted.pille: Ptr(Void).null - Ptr(Void).null
-  ~throws "negated sub-binding matches"
+  ~throws "type matches negated pattern"
 
 check:
   hosted.pille: Ptr(Void).null -! Ptr(Void).null
-  ~throws "negated sub-binding matches"
+  ~throws "type matches negated pattern"
 
 check:
   hosted.pille: Ptr(Void).null -% Ptr(Void).null
-  ~throws "negated sub-binding matches"
+  ~throws "type matches negated pattern"
 
 check:
   hosted.pille:
     let v :: Simd(Ptr(Void), 4) = Ptr(Void).null
     v +% Simd(UInt(8), 4).iota
-  ~throws "negated sub-binding matches"
+  ~throws "type matches negated pattern"
 
 //==============================================================================
 // Pointer arithmetic overflow

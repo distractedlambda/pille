@@ -1,0 +1,205 @@
+#lang rhombus/static/and_meta
+
+import:
+  pille
+  pille/concretize open
+  pille/hosted
+  pille/in_rhombus open
+
+// Tests the rejection protocol itself, and the messages of rejections that
+// nothing recovers from.
+
+//==============================================================================
+class TestReason(n :: Int):
+  implements reject.Reason
+
+  override report():
+    reject.Report("test reason", error.val(~label: "n", n))
+
+check:
+  reject.recover:
+    1 + reject(TestReason(2))
+  | TestReason(n): n
+  ~is 2
+
+check:
+  reject.recover:
+    "no rejection"
+  | _: "recovered"
+  ~is "no rejection"
+
+// An unmatched reason goes to the next enclosing form
+check:
+  reject.recover:
+    reject.recover:
+      reject(TestReason(2))
+    | TestReason(1): "inner"
+  | TestReason(n): ["outer", n]
+  ~is ["outer", 2]
+
+// So does a rejection from a case's body
+check:
+  reject.recover:
+    reject.recover:
+      reject(TestReason(1))
+    | TestReason(n): reject(TestReason(n + 1))
+  | TestReason(n): n
+  ~is 2
+
+check:
+  reject(TestReason(3))
+  ~throws "test reason"
+
+check:
+  reject.recover:
+    reject(TestReason(3))
+  | TestReason(1): #void
+  ~throws "test reason"
+
+// Exceptions aren't recovered from
+check:
+  reject.recover:
+    error(~exn: Rejection, "definite")
+  | _: "recovered"
+  ~throws "definite"
+
+//==============================================================================
+// All definitions come before the first use of the JIT, which only sees the
+// overloads that exist when it's created.
+
+pille.struct Pair(α):
+  x :: α
+  y :: α
+
+pille.fun add_one(x :: Int(_)):
+  x + 1
+
+pille.fun calls_missing(x):
+  x.rejection_test_missing()
+
+// Without a declared result type, the recursive call is a dependency cycle. It
+// must not make the second case apply instead.
+pille.fun cyclic
+| (x :: Int(32)):
+    if x == 0 | x | cyclic(x - 1)
+| (x):
+    (-1 :: Int(32))
+
+pille.method (x :: Int(_)).rejection_test(y :: Int(_)): 1
+pille.method (x :: Float).rejection_test(y :: Float): 2
+pille.method (x :: Ptr(!Erased)).rejection_test(): 3
+
+pille.method (x :: α).same_type(y :: α): 1
+
+fun rejection(thunk) :~ Rejection:
+  try:
+    thunk()
+    error("expected a rejection")
+    ~catch exn :: Rejection: exn
+
+fun message(thunk) :~ String:
+  rejection(thunk).message
+
+fun count(str :~ String, sub :~ String) :~ Int:
+  str.split(sub, ~trim: #false).length() - 1
+
+//==============================================================================
+block:
+  let msg = message(fun(): hosted.pille(): (1 :: Int(32)).rejection_test(2.0 :: Float))
+  // Names the operands
+  check:
+    msg.contains("no applicable overload\n  receiver type: Int(32)\n  method: rejection_test\n")
+    ~is #true
+  // Says why the candidate for this receiver didn't apply
+  check:
+    msg.contains("argument 1: type does not match pattern")
+    ~is #true
+  // Leaves out candidates for other receivers
+  check:
+    count(msg, "candidate at")
+    ~is 1
+
+// A receiver of the right kind is still listed
+check:
+  message(fun(): hosted.pille(): Ptr(Void).null.rejection_test())
+    .contains("receiver: type matches negated pattern")
+  ~is #true
+
+// Functions are shown by name
+check:
+  message(fun(): hosted.pille(): add_one(1.0 :: Float)).contains("  function: add_one\n")
+  ~is #true
+
+check:
+  hosted.pille(): add_one(1 :: Int(32), 2 :: Int(32))
+  ~throws "wrong number of arguments"
+
+block:
+  fun arity_message(arity_mask) :~ String:
+    let report :~ reject.Report:
+      reject.Candidate.WrongArity(~arity_mask, ~actual: 3).report()
+    report.message_text()
+  check: arity_message(0b10) ~is "wrong number of arguments\n  expected: 1\n  given: 3"
+  check: arity_message(0b110).contains("expected: 1 or 2\n") ~is #true
+  check: arity_message(-0b10000).contains("expected: at least 4\n") ~is #true
+
+check:
+  hosted.pille(): calls_missing(1 :: Int(32))
+  ~throws "in body: no applicable overload"
+
+check:
+  hosted.pille(): (1 :: Int(8)).same_type(2 :: Int(16))
+  ~throws "argument 1: type does not match pattern"
+
+check:
+  hosted.pille(): Pair(Int(8)){1 :: Int(8), 2.0 :: Float}
+  ~throws "argument 2: incompatible types"
+
+check:
+  hosted.pille(): cyclic(3 :: Int(32))
+  ~throws "dependency cycle during concretization"
+
+//==============================================================================
+// Only candidates that accept both types are listed
+
+block:
+  let msg = message(fun(): hosted.pille(): (300 :: Int(8)))
+  check: msg.contains("condition: value.bit_length < width") ~is #true
+  check: count(msg, "candidate at") ~is 1
+
+check:
+  count(message(fun(): hosted.pille(): ((1 :: Int(8)) :: Ptr(Int(8)))), "candidate at")
+  ~is 0
+
+//==============================================================================
+// Errors point at the code that was rejected
+
+fun line(thunk) :~ Int:
+  let [loc, ...] = rejection(thunk).srclocs.to_list()
+  let loc :~ Srcloc = [loc, ...].first
+  loc.line
+
+expr.macro 'here()' :
+  ~op_stx: self
+  '$(self.srcloc()!!.line)'
+
+check: line(fun(): hosted.pille(): (1 :: Int(32)).rejection_test_missing()) ~is here()
+check: line(fun(): hosted.pille(): (1 :: Int(32)) + (1.0 :: Float)) ~is here()
+check: line(fun(): hosted.pille(): add_one(1.0 :: Float)) ~is here()
+check: line(fun(): hosted.pille(): specl("a" + 2)) ~is here()
+check: line(fun(): hosted.pille(): ((1 :: Int(32)) :: Float)) ~is here()
+check: line(fun(): hosted.pille(): (1 :: Int(32))[0]) ~is here()
+check: line(fun(): hosted.pille(): [1 :: Int(32)].rejection_test_missing) ~is here()
+check: line(fun(): hosted.pille(): if add_one(1 :: Int(8)) == 2 | 1 :: Int(32) | [#void]) ~is here()
+check: line(fun(): hosted.pille(): if 1 :: Int(32) | #void | #void) ~is here()
+
+// The location of a specl operator's case is in the operator's definition
+pille.specl.operator
+| ((x :: int) +++ (y :: int)): x
+
+def case_line = here() - 2
+
+check:
+  message(fun(): hosted.pille(): specl("a" +++ 2))
+    .contains(@str{rejection.rhm:@case_line:})
+  ~is #true

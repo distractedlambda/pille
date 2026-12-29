@@ -3,15 +3,12 @@
 import:
   "../util/equatable_by_identity.rhm" open
   "../util/topo.rhm"
-  "exn.rhm" open
+  "candidate.rhm" open
   "priority.rhm" open
+  "rejection.rhm" open
+  "selector.rhm" open
   "type.rhm" open
   pille/llvm
-
-//============================================================================
-export class ReadSelector(property :: Symbol)
-
-export class WriteSelector(property :: Symbol)
 
 //============================================================================
 annot.delayed_declare _Concretized
@@ -22,7 +19,7 @@ class Overload(
   srcloc :~ maybe(Srcloc),
   selector :~ Any,
   priority :~ Priority,
-  concretizer :~ Function.assume_of((Type, [Type, ...]) -> maybe(_Concretized)),
+  concretizer :~ Function.assume_of((Type, [Type, ...]) -> _Concretized),
 ):
   internal _Overload
 
@@ -49,8 +46,9 @@ class Overload(
         explicit_vals :: [maybe(llvm.Value), ...],
       ) -> [maybe(llvm.Value), maybe(llvm.Value), ...])
 
+  // Rejects with one of the `reject.Candidate` reasons if it doesn't apply.
   annot Concretizer:
-    (receiver_type :: Type, arg_types :: [Type, ...]) -> maybe(Concretized)
+    (receiver_type :: Type, arg_types :: [Type, ...]) -> Concretized
 
   // Maps each selector to its overloads, in priority order.
   annot Table:
@@ -85,49 +83,50 @@ class Overload(
     selector :: Any,
     arg_types :: [Type, ...],
   ) :~ Concretized:
-    recur find_match(overloads :~ [Overload, ...] = table.maybe[selector] || [],
-                     exns :~ List = []):
+    let signature = CallSignature(
+      ~is_specl: #false,
+      ~receiver: receiver_type,
+      ~selector,
+      ~args: arg_types)
+    recur find_match(
+      overloads :~ [Overload, ...] = table.maybe[selector] || [],
+      candidates :~ [reject.Candidate, ...] = [],
+    ):
       guard.let [ovl, &overloads] = overloads
-      | error(
-          ~srcloc,
-          ~exn: Exn.Fail.Concretize.Recoverable,
-          "no applicable overload",
-          error.val(~label: "receiver type", receiver_type),
-          error.val(~label: "selector", selector),
-          error.vals(~label: "argument types", arg_types),
-          error.cause(each exns),
-          ...)
-      try ~escape_as esc:
-        guard.let concr!!:
-          try:
-            ovl.concretizer(receiver_type, arg_types)
-            ~catch
-            | _ :: Exn.Fail.Concretize.Recoverable.Inapplicable:
-                esc(find_match(overloads, exns))
-            | exn :: Exn.Fail.Concretize.Recoverable:
-                esc(find_match(overloads, exns ++ [exn]))
-        | find_match(overloads, exns)
-        recur check_ambiguity(overloads :~ [Overload, ...] = overloads):
-          guard.let [other_ovl, &overloads] = overloads
-          | concr
-          guard !ovl.priority.is_higher_than(other_ovl.priority)
-          | check_ambiguity(overloads)
-          guard.let other_concr!!:
-            try:
-              other_ovl.concretizer(receiver_type, arg_types)
-              ~catch _ :: Exn.Fail.Concretize.Recoverable:
-                #false
-          | check_ambiguity(overloads)
-          error(
+      | reject(
+          reject.NoApplicableOverload(
             ~srcloc,
-            ~exn: Exn.Fail.Concretize,
-            "overload ambiguity",
-            ~details: ["at least two overloads match, and neither takes priority"],
-            error.text(~label: "first overload", ovl.srcloc?.to_report_string() || "???"),
-            error.text(~label: "second overload", other_ovl.srcloc?.to_report_string() || "???"),
-            error.val(~label: "receiver type", receiver_type),
-            error.val(~label: "selector", selector),
-            error.vals(~label: "argument types", arg_types))
+            ~signature,
+            ~candidates))
+
+      try ~escape_as esc:
+        let concr:
+          reject.recover:
+            ovl.concretizer(receiver_type, arg_types)
+          | reason:
+              let candidate = reject.Candidate.from_reason(ovl.srcloc, reason)
+              esc(find_match(overloads, candidates ++ [candidate]))
+
+        for (other_ovl in overloads):
+          skip_when ovl.priority.is_higher_than(other_ovl.priority)
+          when applies(other_ovl, receiver_type, arg_types)
+          | error(
+              ~srcloc,
+              ~exn: Rejection,
+              "overload ambiguity",
+              ~details: ["at least two overloads match, and neither takes priority"],
+              error.text(~label: "first overload", ovl.srcloc?.to_report_string() || "???"),
+              error.text(~label: "second overload", other_ovl.srcloc?.to_report_string() || "???"),
+              & signature.clauses())
+
+        concr
+
+fun applies(ovl :~ Overload, receiver_type, arg_types) :~ Boolean:
+  reject.recover:
+    ovl.concretizer(receiver_type, arg_types)
+    #true
+  | _:
+      #false
 
 annot.delayed_complete _Concretized:
   Overload.Concretized

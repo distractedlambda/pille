@@ -178,7 +178,7 @@ meta:
       transparent :~ Boolean
       srcloc :~ maybe(Srcloc)
       priority
-      body
+      body :~ Syntax
   | '$(_ :: OptionsAndBody: open)':
       def ([ww_opt_, ...], [other_opt, ...]):
         [option, ...].partition(_) <| fun(opt):
@@ -216,6 +216,7 @@ defn.macro '#%method($outer_srcloc, $selector, $symbol_name_formatter) \
       pille_expr.macro '($arg.name)':
         '$(pille_expr_meta.pack_concretize(ref_concr_id))'»'
 
+  let num_formal_types = 1 + math.sum(if arg.implicit_key | 0 | 1, ...)
   let receiver_name_sym = make_arg_name_sym(receiver)
   let [arg_name_sym, ...] = [make_arg_name_sym(arg), ...]
 
@@ -232,7 +233,7 @@ defn.macro '#%method($outer_srcloc, $selector, $symbol_name_formatter) \
      [$(!arg.implicit_key), ...],
      [$arg.is_inout, ...],
      $transparent,
-     fun(callsite_implicit_env, formal_types :~ List):
+     fun(callsite_implicit_env, formal_types :~ List, enter_stage):
        $(recur roll(
            to_bind :~ [[Syntax.matched_of(Arg), Symbol], ...]:
              [[receiver, receiver_name_sym], [arg, arg_name_sym], ...],
@@ -267,12 +268,23 @@ defn.macro '#%method($outer_srcloc, $selector, $symbol_name_formatter) \
                             $inner))'
                | #false:
                    let inner = roll(tl, implicit_value_ids, formal_idx + 1)
-                   'specl_bind.compile(
-                      $hd.type_bind,
-                      formal_types[$formal_idx],
-                      block:
-                        $(bind_arg_ref(hd, hd_name_sym, 'formal_types[$formal_idx]'))
-                        $inner)'
+                   let (stage, after_match):
+                     if formal_idx == 0
+                     | // Checking the arity only once the receiver matches lets
+                       // error messages leave out unrelated overloads.
+                       values('reject.Candidate.WrongReceiver',
+                              'check_arity(formal_types, $num_formal_types)')
+                     | values('reject.Candidate.WrongArgument($(formal_idx - 1), _)', '')
+                   'block:
+                      enter_stage($stage)
+                      specl_bind.compile(
+                        $hd.type_bind,
+                        formal_types[$formal_idx],
+                        block:
+                          enter_stage(values)
+                          $after_match
+                          $(bind_arg_ref(hd, hd_name_sym, 'formal_types[$formal_idx]'))
+                          $inner)'
            | []:
                'compile_ww(
                   [$ww_opt, ...],
@@ -281,6 +293,7 @@ defn.macro '#%method($outer_srcloc, $selector, $symbol_name_formatter) \
                     $(if res_type.rhombus_expr
                       | 'check_result_type($(res_type.rhombus_expr), $(res_type.srcloc()))'
                       | '#false'),
+                    $(body.srcloc()),
                     fun(): pille_expr.concretize_body: $body))'))'
 
 // HACK
@@ -293,22 +306,35 @@ expr.macro
       '#void',
       body)
 
+// The receiver's type is one of `formal_types`, but isn't counted in messages.
+fun check_arity(formal_types :~ List, expected :~ Nat):
+  unless formal_types.length() == expected
+  | reject(
+      reject.Candidate.WrongArity(
+        ~arity_mask: 1 bits.(<<) (expected - 1),
+        ~actual: formal_types.length() - 1))
+
 fun check_result_type(val, srcloc):
   unless val is_a Type
-  | error(
-      ~srcloc,
-      ~exn: Exn.Fail.Concretize.Recoverable,
-      "result-type expression did not yield a type",
-      error.val(val))
+  | reject(InvalidResultType(srcloc, val))
   val
 
-fun prepare_concretize_body(implicits, res_type, concr_body):
+class InvalidResultType(srcloc :: maybe(Srcloc), value :: Any):
+  implements reject.Reason
+
+  override report():
+    reject.Report(
+      ~srcloc,
+      "result-type expression did not yield a type",
+      error.val(value))
+
+fun prepare_concretize_body(implicits, res_type, body_srcloc, concr_body):
   let concr_body:
     if res_type
     | fun():
         let body = concr_body()
         let body_low = Expr.lower_rvalue(body)
-        let coe = resolve_coercer(Expr.type(body), res_type)
+        let coe = resolve_coercer(~srcloc: body_srcloc, Expr.type(body), res_type)
         Expr.Rvalue(
           ~type: res_type,
           ~lower: fun(env): coe(env, body_low(env)))
@@ -330,11 +356,8 @@ fun define_overload(
   [arg_is_formal, ...],
   [arg_is_inout, ...],
   is_transparent,
-  match_signature :~ Function.assume_of((Map, [Type, ...]) -> values([Expr, ...], maybe(Type), () -> Expr)),
+  match_signature :~ Function.assume_of((Map, [Type, ...], Function) -> values([Expr, ...], maybe(Type), () -> Expr)),
 ):
-  let num_formal_args:
-    math.sum(if arg_is_formal | 1 | 0, ...)
-
   let with_implicit_env:
     if is_transparent
     | fun(thunk): thunk()
@@ -377,121 +400,124 @@ fun define_overload(
     ~priority,
     ~concretizer:
       fun(receiver_type :~ Type, formal_arg_types :~ [Type, ...]):
-        let callsite_implicit_env = ImplicitKey.snapshot_env()
+        reject.Candidate.staged(_) <| fun(enter_stage):
+          let callsite_implicit_env = ImplicitKey.snapshot_env()
 
-        guard formal_arg_types.length() == num_formal_args
-        | #false
+          let (
+            implicit_vals :~ [Expr, ...],
+            res_type :~ maybe(Type),
+            concretize_body :~ Function.assume_of(() -> Expr),
+          ):
+            with_implicit_env(_) <| fun():
+              match_signature(
+                callsite_implicit_env,
+                [receiver_type, &formal_arg_types],
+                enter_stage)
 
-        let (
-          implicit_vals :~ [Expr, ...],
-          res_type :~ maybe(Type),
-          concretize_body :~ Function.assume_of(() -> Expr),
-        ):
-          with_implicit_env(_) <| fun():
-            match_signature(callsite_implicit_env, [receiver_type, &formal_arg_types])
+          enter_stage(reject.Candidate.BodyRejected)
 
-        let implicit_lows = [(each implicit_vals).lower_rvalue, ...]
+          let implicit_lows = [(each implicit_vals).lower_rvalue, ...]
 
-        let arg_types :~ [Type, ...]:
-          let mutable formal_idx = 0
-          let mutable implicit_idx = 0
-          for List (is_formal in [arg_is_formal, ...]):
-            if is_formal
-            | let ty = formal_arg_types[formal_idx]
-              formal_idx := formal_idx + 1
-              ty
-            | let ty = implicit_vals[implicit_idx].type
-              implicit_idx := implicit_idx + 1
-              ty
+          let arg_types :~ [Type, ...]:
+            let mutable formal_idx = 0
+            let mutable implicit_idx = 0
+            for List (is_formal in [arg_is_formal, ...]):
+              if is_formal
+              | let ty = formal_arg_types[formal_idx]
+                formal_idx := formal_idx + 1
+                ty
+              | let ty = implicit_vals[implicit_idx].type
+                implicit_idx := implicit_idx + 1
+                ty
 
-        let raw_sig:
-          [[receiver_name_sym, receiver_type.repr],
-           [arg_name_sym, (each arg_types).repr], ...]
+          let raw_sig:
+            [[receiver_name_sym, receiver_type.repr],
+             [arg_name_sym, (each arg_types).repr], ...]
 
-        let [res_type, raw_call_low] = cond
-        | is_transparent:
-            let body = concretize_body()
-            let body_low = body.lower_rvalue
-            [body.type,
-             fun(env, raw_arg_vals :~ List):
-               let builder = lowering.builder()
-               let env = for fold(env :~ Map = env):
-                 each:
-                   incoming_val in raw_arg_vals
-                   [name_sym, repr] in raw_sig
-                   raw_idx in 0..
-                 skip_when repr is_a Repr.Erased
-                 let env_val = cond
-                 | raw_inout_mask bits.(?) raw_idx:
-                     lowering.name(incoming_val, @str{@(name_sym).in})
-                     let alloca:
-                       let cur_bb = builder.insertion_block!!
-                       builder.position_at_start(cur_bb.parent!!.basic_blocks.first!!)
-                       let alloca = builder.create_alloca(repr.llvm_type(builder.context))
-                       builder.position_at_end(cur_bb)
+          let [res_type, raw_call_low] = cond
+          | is_transparent:
+              let body = concretize_body()
+              let body_low = body.lower_rvalue
+              [body.type,
+               fun(env, raw_arg_vals :~ List):
+                 let builder = lowering.builder()
+                 let env = for fold(env :~ Map = env):
+                   each:
+                     incoming_val in raw_arg_vals
+                     [name_sym, repr] in raw_sig
+                     raw_idx in 0..
+                   skip_when repr is_a Repr.Erased
+                   let env_val = cond
+                   | raw_inout_mask bits.(?) raw_idx:
+                       lowering.name(incoming_val, @str{@(name_sym).in})
+                       let alloca:
+                         let cur_bb = builder.insertion_block!!
+                         builder.position_at_start(cur_bb.parent!!.basic_blocks.first!!)
+                         let alloca = builder.create_alloca(repr.llvm_type(builder.context))
+                         builder.position_at_end(cur_bb)
+                         alloca
+                       lowering.name(alloca, @str{@(name_sym).alloca})
+                       builder.create_store(incoming_val, alloca)
                        alloca
-                     lowering.name(alloca, @str{@(name_sym).alloca})
-                     builder.create_store(incoming_val, alloca)
-                     alloca
-                 | ~else:
-                     lowering.name(incoming_val, name_sym)
-                     incoming_val
-                 env ++ {name_sym: env_val}
-               let res = body_low(env)
-               let out_vals:
-                 for List ([name_sym, repr] in raw_sig, raw_idx in 0..):
-                   keep_when raw_inout_mask bits.(?) raw_idx
-                   guard repr is_a Repr.Sized | #false
-                   let alloca = env[name_sym]
-                   assert(alloca is_a llvm.AllocaInst)
-                   let out_val = builder.create_load(repr.llvm_type(builder.context), alloca)
-                   lowering.name(out_val, @str{@(name_sym).out})
-                   out_val
-               [res, &out_vals]]
+                   | ~else:
+                       lowering.name(incoming_val, name_sym)
+                       incoming_val
+                   env ++ {name_sym: env_val}
+                 let res = body_low(env)
+                 let out_vals:
+                   for List ([name_sym, repr] in raw_sig, raw_idx in 0..):
+                     keep_when raw_inout_mask bits.(?) raw_idx
+                     guard repr is_a Repr.Sized | #false
+                     let alloca = env[name_sym]
+                     assert(alloca is_a llvm.AllocaInst)
+                     let out_val = builder.create_load(repr.llvm_type(builder.context), alloca)
+                     lowering.name(out_val, @str{@(name_sym).out})
+                     out_val
+                 [res, &out_vals]]
 
-        | ~else:
-            cached([receiver_type, arg_types], _) <| fun(_):
-              let symbol_name:
-                format_symbol_name(receiver_type, arg_types)
+          | ~else:
+              cached([receiver_type, arg_types], _) <| fun(_):
+                let symbol_name:
+                  format_symbol_name(receiver_type, arg_types)
 
-              let [res_type, internal_call_low] = match res_type
-              | res_type!!:
-                  [res_type,
-                   lowering.create_internal_function(
-                     symbol_name,
-                     res_type.repr,
-                     raw_sig,
-                     ~inout_mask: raw_inout_mask,
-                     fun(): concretize_body().lower_rvalue)]
-              | #false:
-                  let body = concretize_body()
-                  [body.type,
-                   lowering.create_internal_function(
-                     symbol_name,
-                     body.type.repr,
-                     raw_sig,
-                     ~inout_mask: raw_inout_mask,
-                     fun(): body.lower_rvalue)]
+                let [res_type, internal_call_low] = match res_type
+                | res_type!!:
+                    [res_type,
+                     lowering.create_internal_function(
+                       symbol_name,
+                       res_type.repr,
+                       raw_sig,
+                       ~inout_mask: raw_inout_mask,
+                       fun(): concretize_body().lower_rvalue)]
+                | #false:
+                    let body = concretize_body()
+                    [body.type,
+                     lowering.create_internal_function(
+                       symbol_name,
+                       body.type.repr,
+                       raw_sig,
+                       ~inout_mask: raw_inout_mask,
+                       fun(): body.lower_rvalue)]
 
-              [res_type,
-               fun(env, raw_arg_vals):
-                 internal_call_low(raw_arg_vals)]
+                [res_type,
+                 fun(env, raw_arg_vals):
+                   internal_call_low(raw_arg_vals)]
 
-        Overload.Concretized(
-          ~result_type: res_type,
-          ~inout_mask: method_inout_mask,
-          ~lower_call:
-             fun(env, explicit_vals :~ List):
-               raw_call_low(
-                 env,
-                 block:
-                   let mutable explicit_idx = 0
-                   let mutable implicit_idx = 0
-                   for List (is_explicit in [#true, arg_is_formal, ...]):
-                     if is_explicit
-                     | let val = explicit_vals[explicit_idx]
-                       explicit_idx := explicit_idx + 1
-                       val
-                     | let val = implicit_lows[implicit_idx](env)
-                       implicit_idx := implicit_idx + 1
-                       val)))
+          Overload.Concretized(
+            ~result_type: res_type,
+            ~inout_mask: method_inout_mask,
+            ~lower_call:
+               fun(env, explicit_vals :~ List):
+                 raw_call_low(
+                   env,
+                   block:
+                     let mutable explicit_idx = 0
+                     let mutable implicit_idx = 0
+                     for List (is_explicit in [#true, arg_is_formal, ...]):
+                       if is_explicit
+                       | let val = explicit_vals[explicit_idx]
+                         explicit_idx := explicit_idx + 1
+                         val
+                       | let val = implicit_lows[implicit_idx](env)
+                         implicit_idx := implicit_idx + 1
+                         val)))

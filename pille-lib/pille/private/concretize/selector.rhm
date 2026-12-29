@@ -1,0 +1,40 @@
+#lang rhombus/static/and_meta
+
+import:
+  "../kernel/unique_member.rhm" open
+
+//==============================================================================
+export class ReadSelector(property :: Symbol)
+
+export class WriteSelector(property :: Symbol)
+
+//==============================================================================
+// What an overload was wanted for. The receiver and arguments are types, or
+// specialization values if `is_specl`.
+export class CallSignature(
+  ~is_specl: is_specl :: Boolean,
+  ~receiver: receiver :: Any,
+  ~selector: selector :: Any,
+  ~args: args :: [Any, ...],
+):
+  method clauses() :~ [error.Clause, ...]:
+    let receiver_clause:
+      error.val(~label: if is_specl | "receiver" | "receiver type", receiver)
+    fun args_clause():
+      error.vals(~label: if is_specl | "arguments" | "argument types", &args)
+
+    match selector
+    | ReadSelector(name):
+        [receiver_clause, error.text(~label: "property", name)]
+    | WriteSelector(name):
+        [receiver_clause,
+         error.text(~label: "property", name),
+         error.val(~label: if is_specl | "new value" | "new value type", args.first)]
+    | unique_member.symbol(call):
+        // A Pille function's type prints as the function's name.
+        let callee = match receiver
+        | f :: Function: f.name() || f
+        | _: receiver
+        [error.text(~label: "function", callee), args_clause()]
+    | _:
+        [receiver_clause, error.text(~label: "method", selector), args_clause()]

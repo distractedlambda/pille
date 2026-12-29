@@ -85,22 +85,41 @@ expr.macro '#%specl_method_impl(
               [$(arg_bind :: specl_bind_meta.Parsed), ...] $res_annot ...,
               [$(ww :: WhenWhereOption), ...],
               $body)':
+  // A binding that matches anything, and runs `rhm_expr` when it's reached
+  fun pack_action(rhm_expr):
+    specl_bind_meta.pack_decomposition('make_action_extractor(fun(): $rhm_expr)')
+
+  let [staged_arg_bind, ...]:
+    for List (arg_bind in [arg_bind, ...], idx in 0..):
+      specl_bind_meta.pack_conjunction(
+        [pack_action('enter_stage(reject.Candidate.WrongArgument($idx, _))'),
+         arg_bind])
+
   'fun(receiver, args):
-     check_arity(args, $(Function.count(arg_bind, ...)))
-     $(specl_bind_meta.compile(
-         specl_bind_meta.pack_conjunction(
-           [specl_bind_meta.pack_parallel_bindings(
-              [receiver_bind,
-               specl_bind_meta.pack_parallel_bindings(
-                 [arg_bind, ...])]),
-            ww, ...]),
-         '[receiver, args]',
-         'specl_expr.eval($(specl_expr_meta.pack_specl_expr(body)) $res_annot ...)'))'
+     reject.Candidate.staged(_) <| fun(enter_stage):
+       enter_stage(reject.Candidate.WrongReceiver)
+       $(specl_bind_meta.compile(
+           specl_bind_meta.pack_conjunction(
+             [specl_bind_meta.pack_parallel_bindings(
+                [receiver_bind,
+                 specl_bind_meta.pack_conjunction(
+                   [pack_action(
+                      'block:
+                         enter_stage(values)
+                         check_arity(args, $(Function.count(arg_bind, ...)))'),
+                    specl_bind_meta.pack_parallel_bindings(
+                      [staged_arg_bind, ...])])]),
+              pack_action('enter_stage(values)'),
+              ww, ...,
+              pack_action('enter_stage(reject.Candidate.BodyRejected)')]),
+           '[receiver, args]',
+           'specl_expr.eval($(specl_expr_meta.pack_specl_expr(body)) $res_annot ...)'))'
+
+fun make_action_extractor(action):
+  fun(_):
+    action()
+    values()
 
 fun check_arity(args :~ List, expected :~ Nat):
   unless args.length() == expected
-  | error(
-      ~exn: Exn.Fail.Concretize.Recoverable,
-      "arity mismatch",
-      error.val(~label: "overload's arity", expected),
-      error.vals(~label: "call-site arity", args.length()))
+  | reject(reject.Candidate.WrongArity(~arity_mask: 1 bits.(<<) expected, ~actual: args.length()))

@@ -10,6 +10,8 @@ import:
 
 export:
   specl_bind
+  only_space namespace:
+    reject
   meta:
     specl_bind_meta
 
@@ -22,6 +24,7 @@ space.enforest specl_bind:
       compile
       pack_conjunction
       pack_decomposition
+      pack_destructuring
       pack_disjunction
       pack_equal_to
       pack_metavariable
@@ -45,14 +48,14 @@ space.enforest specl_bind:
     identifier_parser fun(id):
       match id
       | '$(_ :: specl_expr_meta.BoundNameStart)':
-          pack_equal_to('specl_expr.eval($id)')
+          pack_equal_to('specl_expr.eval($id)').relocate(id)
       | _:
           pack_metavariable(id)
 
     dotted_identifier_parser fun(nm):
       match nm
       | '$(_ :: specl_expr_meta.BoundNameStart)':
-          pack_equal_to('specl_expr.eval($nm)')
+          pack_equal_to('specl_expr.eval($nm)').relocate_span([nm])
       | _:
           syntax_meta.error("not a specialization binding form", nm)
 
@@ -77,6 +80,13 @@ space.enforest specl_bind:
     fun pack_decomposition(extractor :: Group, sub_bindings :: Listable.to_list && [Packed, ...] = []) :~ Packed:
       _pack('(~decomposition ($extractor) $(each sub_bindings) ...)')
 
+    // Like `pack_decomposition`, but for a pattern that says what kind of thing
+    // the target is, with patterns for its parts. A target for which only the
+    // latter fail is reported as a `reject.PartialMatch`.
+    fun pack_destructuring(extractor :: Group, part_bindings :: Listable.to_list && [Packed, ...]) :~ Packed:
+      let [part_binding, ...] = part_bindings
+      pack_decomposition(extractor, [_pack('(~part $part_binding)'), ...])
+
     fun pack_parallel_bindings(sub_bindings :: Listable.to_list && [Packed, ...]) :~ Packed:
       pack_decomposition(
         'make_parallel_extractor($(sub_bindings.length()))',
@@ -87,8 +97,10 @@ space.enforest specl_bind:
       | [bnd]: bnd
       | [bnd, ...]: _pack('(~conjunction $bnd ...)')
 
-    fun pack_side_condition(rhm_expr :: Group) :~ Packed:
-      _pack('(~side_condition $rhm_expr)').relocate_span([rhm_expr])
+    // `source` is the condition as written, for error messages.
+    fun pack_side_condition(rhm_expr :: Group, ~source: source :: Syntax = rhm_expr) :~ Packed:
+      _pack('(~side_condition $(source.to_source_string()) $rhm_expr)')
+        .relocate_span([source])
 
     fun pack_nested_binding(lhs_bind :: Packed, rhs_rhm_expr :: Group) :~ Packed:
       _pack('(~nested $lhs_bind $rhs_rhm_expr)')
@@ -117,11 +129,18 @@ space.enforest specl_bind:
       binding :~ Packed,
       target_id :~ Identifier,
       bound_metavars :~ Map.of(Identifier, Identifier),
+      ~is_part: is_part :~ Boolean = #false,
     ) :~ [Map.of(Identifier, Identifier), Function.assume_of(Group -> Group)]:
+      fun check_expr(rhm_expr :~ Group):
+        if is_part | 'check_part(fun(): $rhm_expr)' | rhm_expr
+
       let [metavars, template] = recur comp(binding :~ Packed = binding):
         match _unpack(binding)
         | '(~delay $(sub_bind :: Parsed))':
             comp(sub_bind)
+
+        | '(~part $sub_bind)':
+            partial_compile(sub_bind, target_id, bound_metavars, ~is_part: #true)
 
         | '(~metavariable $metavar)':
             match bound_metavars.maybe[metavar]
@@ -129,13 +148,15 @@ space.enforest specl_bind:
                 [bound_metavars,
                  fun(body):
                    'block:
-                      check_repeat_metavar_occurrence(
-                        $(binding.srcloc()),
-                        // HACK: use `specl_expr.eval` instead of shortcutting
-                        // to `rhm_id` so that this shows up as a use of the
-                        // metavar in DrRacket & racket-mode
-                        specl_expr.eval($metavar),
-                        $target_id)
+                      $(check_expr(
+                          'check_repeat_metavar_occurrence(
+                             $(binding.srcloc()),
+                             #'$metavar,
+                             // HACK: use `specl_expr.eval` instead of shortcutting
+                             // to `rhm_id` so that this shows up as a use of the
+                             // metavar in DrRacket & racket-mode
+                             specl_expr.eval($metavar),
+                             $target_id)'))
                       $body']
             | #false:
                 [bound_metavars ++ {metavar: target_id},
@@ -144,16 +165,16 @@ space.enforest specl_bind:
                       $(metavar_bindings(metavar, target_id))
                       $body']
 
-        | '(~side_condition $test ...)':
+        | '(~side_condition $source_str $test ...)':
             [bound_metavars,
              fun(body):
                'if ($test ...)
                 | $body
-                | side_condition_failed($(binding.srcloc()), $(binding.to_source_string()))']
+                | side_condition_failed($(binding.srcloc()), $source_str)']
 
         | '(~nested $lhs $rhs ...)':
             let rhs_id = Syntax.make_temp_id('$rhs ...')
-            let [bound_metavars, sub_template] = partial_compile(lhs, rhs_id, bound_metavars)
+            let [bound_metavars, sub_template] = partial_compile(lhs, rhs_id, bound_metavars, ~is_part: #true)
             [bound_metavars,
              fun(body):
                'block:
@@ -164,14 +185,15 @@ space.enforest specl_bind:
             [bound_metavars,
              fun(body):
                'block:
-                  check_equal_to($(binding.srcloc()), $target_id, $ref ...)
+                  $(check_expr('check_equal_to($(binding.srcloc()), $target_id, $ref ...)'))
                   $body']
 
         | '(~conjunction $sub_bnd ...)':
             partial_compile_conjunctive(
               [sub_bnd, ...],
               [sub_bnd && target_id, ...],
-              bound_metavars)
+              bound_metavars,
+              ~is_part)
 
         | '(~decomposition $extractor $sub_binding ...)':
             let [sub_target_id, ...] = [Syntax.make_temp_id(sub_binding), ...]
@@ -179,16 +201,17 @@ space.enforest specl_bind:
               partial_compile_conjunctive(
                 [sub_binding, ...],
                 [sub_target_id, ...],
-                bound_metavars)
+                bound_metavars,
+                ~is_part)
             [bound_metavars,
              fun(body):
                'block:
-                  let ($sub_target_id, ...) = $(extractor)($target_id)
+                  let ($sub_target_id, ...) = $(check_expr('$(extractor)($target_id)'))
                   $(sub_template(body))']
 
         | '(~disjunction $dis_sub_binding ...)':
             let [[sub_bound_metavars, sub_template], ...]:
-              [partial_compile(dis_sub_binding, target_id, bound_metavars),
+              [partial_compile(dis_sub_binding, target_id, bound_metavars, ~is_part),
                ...]
             let common_metavars:
               Set.intersect(
@@ -227,13 +250,14 @@ space.enforest specl_bind:
       bindings :~ [Packed, ...],
       target_ids :~ [Identifier, ...],
       bound_metavars :~ Map.of(Identifier, Identifier),
+      ~is_part: is_part :~ Boolean,
     ) :~ [Map.of(Identifier, Identifier), Function.assume_of(Group -> Group)]:
       let (bound_metavars, templates):
         for fold(bound_metavars :~ Map = bound_metavars, templates :~ List = []):
           each:
             binding in bindings
             target_id in target_ids
-          let [bound_metavars, template] = partial_compile(binding, target_id, bound_metavars)
+          let [bound_metavars, template] = partial_compile(binding, target_id, bound_metavars, ~is_part)
           values(bound_metavars, templates ++ [template])
       [bound_metavars,
        fun(body):
@@ -256,36 +280,71 @@ space.enforest specl_bind:
   macro 'parallel_bindings($(bnd :: specl_bind_meta.Parsed), ...)':
     specl_bind_meta.pack_parallel_bindings([bnd, ...])
 
-fun check_repeat_metavar_occurrence(srcloc, old_val, new_val):
-  unless old_val == new_val
-  | error(
-      ~srcloc,
-      ~exn: Exn.Fail.Concretize.Recoverable,
-      "conflicting target values for metavariable",
-      error.val(~label: "already-bound value", old_val),
-      error.val(~label: "new target value", new_val))
+fun check_part(check):
+  reject.recover:
+    check()
+  | reason:
+      reject(reject.PartialMatch(reason))
 
-fun side_condition_failed(srcloc, cond_str):
-  error(
-    ~srcloc,
-    ~exn: Exn.Fail.Concretize.Recoverable,
-    "side-condition not satisfied",
-    error.text(~label: "condition", cond_str))
+fun check_repeat_metavar_occurrence(srcloc, name, old_val, new_val):
+  unless old_val == new_val
+  | reject(MetavariableConflict(srcloc, name, old_val, new_val))
+
+class MetavariableConflict(
+  srcloc :: maybe(Srcloc),
+  name :: Symbol,
+  bound_value :: Any,
+  target :: Any,
+):
+  implements reject.Reason
+
+  override report():
+    reject.Report(
+      ~srcloc,
+      (if bound_value is_a Type && target is_a Type
+       | "conflicting types for metavariable"
+       | "conflicting specialization values for metavariable"),
+      error.text(~label: "metavariable", name),
+      error.val(~label: "first", bound_value),
+      error.val(~label: "second", target))
+
+fun side_condition_failed(srcloc, condition):
+  reject(reject.PartialMatch(UnsatisfiedCondition(srcloc, condition)))
+
+class UnsatisfiedCondition(srcloc :: maybe(Srcloc), condition :: String):
+  implements reject.Reason
+
+  override report():
+    reject.Report(
+      ~srcloc,
+      "side condition not satisfied",
+      error.text(~label: "condition", condition))
 
 fun check_equal_to(srcloc, target, reference):
   unless target == reference
-  | error(
+  | reject(reject.PatternMismatch(~srcloc, repr(reference), target))
+
+// `expected` describes what the pattern matches.
+class reject.PatternMismatch(
+  ~srcloc: srcloc :: maybe(Srcloc) = #false,
+  expected :: String,
+  target :: Any,
+):
+  implements reject.Reason
+
+  override report():
+    let noun = reject.value_noun(target)
+    reject.Report(
       ~srcloc,
-      ~exn: Exn.Fail.Concretize.Recoverable,
-      "target value does not match reference value",
-      error.val(~label: "target value", target),
-      error.val(~label: "reference value", reference))
+      noun ++ " does not match pattern",
+      error.text(~label: "expected", expected),
+      error.val(~label: noun, target))
 
 fun make_parallel_extractor(arity):
   fun(target):
     guard.let (target :: List when target.length() == arity) = target
     | error(
-        ~exn: Exn.Fail.Concretize, // should this be Recoverable?
+        ~exn: Rejection,
         "invalid target for parallel bindings",
         ~details: [@str{expected a List of length @arity}],
         error.val(~label: "target", target))
@@ -293,16 +352,12 @@ fun make_parallel_extractor(arity):
 
 fun disjunction_impl(srcloc, &arms):
   try ~escape_as esc:
-    let exns = for List (arm in arms):
-      try:
+    let reasons = for List (arm in arms):
+      reject.recover:
         call_with_values(arm, esc)
-        ~catch exn :: Exn.Fail.Concretize.Recoverable:
-          exn
-    error(
-      ~srcloc,
-      ~exn: Exn.Fail.Concretize.Recoverable,
-      "no matching alternative",
-      error.cause(each exns), ...)
+      | reason:
+          reason
+    reject(reject.NoMatchingAlternative(srcloc, reasons))
 
 //==============================================================================
 export specl_bind.macro '#%literal $(value :: specl_expr_meta.Literal)':

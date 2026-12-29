@@ -11,6 +11,9 @@ import:
   "unique_member.rhm" open
   pille/concretize open
 
+export only_space namespace:
+  reject
+
 //==============================================================================
 meta:
   import:
@@ -106,13 +109,23 @@ meta fun specl_expr_meta.pack_implicitly_annotated(
 
 fun check_annot(val, pred, srcloc, annot_str):
   unless pred(val)
-  | error(
-      ~srcloc,
-      ~exn: Exn.Fail.Concretize.Recoverable,
-      error.annot_msg(),
-      error.val(val),
-      error.annot(annot_str))
+  | reject(reject.UnsatisfiedAnnotation(srcloc, val, annot_str))
   val
+
+class reject.UnsatisfiedAnnotation(
+  srcloc :: maybe(Srcloc),
+  value :: Any,
+  annotation :: String,
+):
+  implements reject.Reason
+
+  override report():
+    let noun = reject.value_noun(value)
+    reject.Report(
+      ~srcloc,
+      error.annot_msg(noun),
+      error.val(~label: noun, value),
+      error.annot(annotation))
 
 meta syntax_class specl_expr_meta.ParsedAs(annot_stx):
   kind: ~group
@@ -228,31 +241,37 @@ export specl_expr.macro 'match $(target :: specl_expr_meta.Parsed)
                          | $(hd_bind :: specl_bind_meta.Parsed): $(hd_body :: Group)
                          | $(tl_bind :: specl_bind_meta.Parsed): $(tl_body :: Group)
                          | ...':
+  ~all_stx: stx
   let [bind, ...] = [hd_bind, tl_bind, ...]
   let [body, ...] = [hd_body, tl_body, ...]
   specl_expr_meta.pack_rhombus_expr(
-    'match_impl(
+    'specl_match_impl(
+       $(stx.srcloc()),
        $(specl_expr_meta.unpack_rhombus_expr(target)),
-       [fun(tgt): $(specl_bind_meta.compile(
-                      bind,
-                      'tgt',
-                      'fun(): specl_expr.eval($body)')),
+       [[$(bind.srcloc()),
+         fun(tgt): $(specl_bind_meta.compile(
+                       bind,
+                       'tgt',
+                       'fun(): specl_expr.eval($body)'))],
         ...])')
 
-fun match_impl(target, cases :~ List):
+// Each case is `[srcloc, match]`, where `match(target)` returns a thunk for
+// the case's body. Rejections from the body itself aren't recovered from.
+export fun specl_match_impl(srcloc, target, cases :~ List):
   try ~escape_as ret:
-    let exns = for List (case in cases):
+    let candidates = for List ([case_srcloc, match_case] in cases):
       try ~escape_as continue:
-        let eval_body = try:
-          case(target)
-          ~catch exn :: Exn.Fail.Concretize.Recoverable:
-            continue(exn)
+        let eval_body:
+          reject.recover:
+            match_case(target)
+          | reason:
+              continue(reject.Candidate(case_srcloc, reason))
         ret(eval_body())
-    error(
-      ~exn: Exn.Fail.Concretize.Recoverable,
-      "no matching case",
-      error.cause(each exns),
-      ...)
+    reject(
+      reject.NoMatchingCase(
+        ~srcloc,
+        ~clauses: [error.val(~label: reject.value_noun(target), target)],
+        ~candidates))
 
 //==============================================================================
 export specl_expr.macro '($) $rhs':

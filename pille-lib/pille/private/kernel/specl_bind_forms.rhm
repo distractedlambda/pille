@@ -57,12 +57,7 @@ export specl_bind.macro '$lhs :: $(rhs :: specl_annot_meta.AfterInfixParsed('::'
 fun make_annot_extractor(pred, srcloc, annot_str):
   fun(target):
     unless pred(target)
-    | error(
-        ~srcloc,
-        ~exn: Exn.Fail.Concretize.Recoverable,
-        error.annot_msg("target"),
-        error.val(~label: "target", target),
-        error.annot(annot_str))
+    | reject(reject.UnsatisfiedAnnotation(srcloc, target, annot_str))
     target
 
 //==============================================================================
@@ -89,6 +84,7 @@ export specl_bind.macro '$lhs when $(rhs :: Group) $()':
   specl_bind_meta.pack_conjunction(
     [lhs,
      specl_bind_meta.pack_side_condition(
+       ~source: rhs,
        specl_expr_meta.as_rhombus_expr(
          rhs))])
 
@@ -118,18 +114,22 @@ export specl_bind.macro '! $rhs':
 
 fun negation_extractor(srcloc, matcher):
   fun(tgt):
-    let matched = try:
-      matcher(tgt)
-      #true
-      ~catch
-      | _ :: Exn.Fail.Concretize.Recoverable:
+    let matched:
+      reject.recover:
+        matcher(tgt)
+        #true
+      | _:
           #false
-    cond
-    | matched:
-        error(
-          ~srcloc,
-          ~exn: Exn.Fail.Concretize.Recoverable,
-          "negated sub-binding matches",
-          error.val(~label: "target", tgt))
-    | ~else:
-        values()
+    when matched
+    | reject(NegatedBindingMatched(srcloc, tgt))
+    values()
+
+class NegatedBindingMatched(srcloc :: maybe(Srcloc), target :: Any):
+  implements reject.Reason
+
+  override report():
+    let noun = reject.value_noun(target)
+    reject.Report(
+      ~srcloc,
+      noun ++ " matches negated pattern",
+      error.val(~label: noun, target))

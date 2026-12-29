@@ -150,7 +150,7 @@ fun run_tests(the_tests :: [Test, ...]):
       | ~else:
           #true
       ~catch
-      | exn :: concretize.Exn.Fail.Concretize:
+      | exn :: concretize.Rejection:
           test.expect_concr_fail || block:
             display_error("test failed concretization", exn)
             #false

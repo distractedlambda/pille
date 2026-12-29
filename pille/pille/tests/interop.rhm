@@ -199,7 +199,7 @@ check:
 
 check:
   hosted.pille(specl (n :: nat) = -12): specl(n)
-  ~throws "target does not satisfy annotation"
+  ~throws "specialization value does not satisfy annotation"
 
 check:
   hosted.pille: specl(using_hosted_execution)

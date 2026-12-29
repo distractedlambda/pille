@@ -26,15 +26,18 @@ export defn.macro 'pille_operator $(spec :: GenericOperatorSpec(is_annot_op))':
   when Function.count(spec.prefix, ...) != 0
   | macro_cases.add(
       '«'($spec.op_name) $('$')rhs':
+          ~all_stx: stx
           $(spec.prefix_precedence_option); ...
-          'prefix_impl($('$')rhs)'»')
+          // Errors point at the location of the function that's called
+          '$('$')('prefix_impl'.relocate(stx.srcloc()))($('$')rhs)'»')
 
     let '$(rhs :: OperandSpec) ...' = '$spec.prefix.rhs ...'
+    let [args, ...] = ['($rhs.as_arg)'.relocate_span([rhs]), ...]
 
     fun_defns.add(
       'pille_fun prefix_impl:
          ~name: $spec.op_name
-       | ($rhs.as_arg) $spec.prefix.res_annot:
+       | $args $spec.prefix.res_annot:
            $spec.prefix.options.other_option; ...
            $spec.prefix.body
        | ...')
@@ -42,16 +45,18 @@ export defn.macro 'pille_operator $(spec :: GenericOperatorSpec(is_annot_op))':
   when Function.count(spec.infix, ...) != 0
   | macro_cases.add(
       '«'$('$')lhs ($spec.op_name) $('$')rhs':
+          ~all_stx: stx
           $(spec.infix_precedence_option); ...
-          'infix_impl($('$')lhs, $('$')rhs)'»')
+          '$('$')('infix_impl'.relocate(stx.srcloc()))($('$')lhs, $('$')rhs)'»')
 
     let '$(lhs :: OperandSpec) ...' = '$spec.infix.lhs ...'
     let '$(rhs :: OperandSpec) ...' = '$spec.infix.rhs ...'
+    let [args, ...] = ['($lhs.as_arg, $rhs.as_arg)'.relocate_span([lhs, rhs]), ...]
 
     fun_defns.add(
       'pille_fun infix_impl:
          ~name: $spec.op_name
-       | ($lhs.as_arg, $rhs.as_arg) $spec.infix.res_annot:
+       | $args $spec.infix.res_annot:
            $spec.infix.options.other_option; ...
            $spec.infix.body
        | ...')
@@ -59,15 +64,17 @@ export defn.macro 'pille_operator $(spec :: GenericOperatorSpec(is_annot_op))':
   when Function.count(spec.postfix, ...) != 0
   | macro_cases.add(
       '«'$('$')lhs ($spec.op_name)':
+          ~all_stx: stx
           $(spec.postfix_precedence_option); ...
-          'postfix_impl($('$')lhs)'»')
+          '$('$')('postfix_impl'.relocate(stx.srcloc()))($('$')lhs)'»')
 
     let '$(lhs :: OperandSpec) ...' = '$spec.postfix.lhs ...'
+    let [args, ...] = ['($lhs.as_arg)'.relocate_span([lhs]), ...]
 
     fun_defns.add(
       'pille_fun postfix_impl:
          ~name: $spec.op_name
-       | ($lhs.as_arg) $spec.postfix.res_annot:
+       | $args $spec.postfix.res_annot:
            $spec.postfix.options.other_option; ...
            $spec.postfix.body
        | ...')

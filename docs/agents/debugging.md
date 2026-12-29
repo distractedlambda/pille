@@ -37,13 +37,18 @@ Rhombus module (see `testing.md`) and run that with `racket`.
 
 ## Concretization errors
 
-Concretization failures are `Exn.Fail.Concretize` (from `pille/concretize`,
-defined in `concretize/exn.rhm`). The common messages:
+Concretization failures are `Rejection`s (an `Exn.Fail` from `pille/concretize`,
+defined in `concretize/rejection.rhm`). The common messages:
 
-- "no applicable overload", with the receiver type, selector, and argument
-  types. The selector is the method name, e.g. `#'not_a_method` or `#'$add`
-  for `+`. If some overload was tried and failed for a reason other than not
-  applying, its error appears as a "caused by:" clause.
+- "no applicable overload", with either the function, or the receiver type and
+  the method or property, and the argument types. Below that is each candidate
+  that was tried, with its location and why it didn't apply; "in body:" means
+  that its signature matched, but its body was rejected. Candidates for an
+  unrelated receiver type are left out, so no candidates at all means that
+  nothing defines the method for that type (or that the JIT was created before
+  the definition; see `testing.md`).
+- "incompatible types" and "types cannot be unified". Any candidates listed are
+  coercions or `unify` rules that accept these types but failed on a condition.
 - "overload ambiguity": two overloads match and neither has priority over the
   other (see `kernel.md` on priorities).
 - "dependency cycle during concretization": a cached computation needed its
@@ -51,12 +56,13 @@ defined in `concretize/exn.rhm`). The common messages:
   declared result type, whose body must be concretized to learn the type it
   returns (see `compiler.md`). Constraints on a struct's specl arguments can
   cause one too, for structs that refer to themselves.
-- Annotation failures from specl, such as "target does not satisfy annotation".
+- Pattern failures: "type does not match pattern", "type does not satisfy
+  annotation", and the same for a "specialization value".
 
-These errors often **don't point at the failing code**: dispatch for a method
-call doesn't pass a source location, so the message and its `srclocs` can be
-empty of user locations, and the context lines show only compiler internals.
-The body of a function or method with a declared result type is also
+The leading location is that of the innermost call, operator, or annotation in
+the code being concretized. For a failure in a library function that's
+concretized lazily, that's inside the library, not in the user's code.
+The body of a function or method with a declared result type is
 concretized lazily: when the JIT links it, not where it's called. So its error
 surfaces from the `hosted.pille` call (or test) that first needed the function,
 and a body nobody calls is never checked at all. To find the culprit, turn on

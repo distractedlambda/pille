@@ -66,6 +66,12 @@ export pille_expr.macro 'rhombus $(args :: MaybePilleToRhombusArgs) \
          block: $body
          $(if res_ty.type | '' | '#void'))')
 
+class EmbeddedRhombusUnsupported():
+  implements reject.Reason
+
+  override report():
+    reject.Report("embedded Rhombus is only supported with hosted execution")
+
 fun concretize_embedded_rhombus(
   [arg :: Expr, ...],
   res_type :: Type,
@@ -74,9 +80,7 @@ fun concretize_embedded_rhombus(
   let compiler = Compiler.require_current()
 
   unless compiler.using_hosted_execution
-  | error(
-      ~exn: Exn.Fail.Concretize.Recoverable,
-      "embedded Rhombus is only supported with hosted execution")
+  | reject(EmbeddedRhombusUnsupported())
 
   let adapter = PilleToRhombusAdapter([arg.type, ...], res_type)
   let callback = adapter.make_callback(body)

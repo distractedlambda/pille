@@ -100,7 +100,7 @@ layout.
   overload table, a Rhombus parameter, keeping overloads in a linear extension
   of the priority order. Modules call it when they're instantiated.
 - A concretizer gets `(receiver_type, arg_types)` and returns
-  `Overload.Concretized(~result_type, ~inout_mask, ~lower_call)` or `#false`.
+  `Overload.Concretized(~result_type, ~inout_mask, ~lower_call)`, or rejects.
   `lower_call(env, explicit_vals)` gets `[receiver, args...]` (with `#false` for
   erased ones) and returns `[result, updated_inout, ...]`; bit 0 of the mask is
   the receiver, bit i is argument i − 1.
@@ -108,15 +108,14 @@ layout.
 
   | Concretizer outcome | Dispatch |
   | --- | --- |
-  | `#false`, or raises `Exn.Fail.Concretize.Recoverable.Inapplicable` | skips it silently |
-  | raises another `Recoverable` | skips it, keeping the error as a "caused by:" clause of the final "no applicable overload" |
-  | raises anything else | propagates it at once |
+  | `reject(reason)` | skips it, keeping a `reject.Candidate(srcloc, reason)` for the final `reject.NoApplicableOverload` |
+  | throws any exception, `Rejection` included | propagates it at once |
 
   After a match, it runs the concretizer of each later overload that isn't
   strictly lower in priority; if one also succeeds, that's an "overload
   ambiguity" error. So concretizers run for their side effects even during
-  ambiguity checks, and a plain error from an unrelated overload aborts the
-  whole dispatch: signal "doesn't apply" with `#false` or a `Recoverable`.
+  ambiguity checks, and an exception from an unrelated overload aborts the
+  whole dispatch: signal "doesn't apply" with `reject`.
   Specl overloads are the same, except that ambiguity is an error only if the
   results differ.
 - `resolve_overload` (`kernel/method_call.rhm`) tries the specl overloads first
@@ -131,19 +130,48 @@ contradictions at expansion time. `Priority.new_automatic()` is above
 
 ## Errors and caches
 
-- `Exn.Fail.Concretize.Recoverable` means "doesn't concretize here" (no
-  overload, incompatible types, not assignable, binding failed), and lets
-  dispatch try something else. `Recoverable.Inapplicable` (from
-  `inapplicable_overload()`) means the signature doesn't match. A plain
-  `Exn.Fail.Concretize` is a definite error: ambiguity, a dependency cycle, a
-  `$coerce_to` whose result isn't the destination type, misuse of `inout`.
-- `error.cause(exn)` adds a "caused by:" clause and carries the cause's
-  source locations along.
+- **`reject(reason)`** (`concretize/rejection.rhm`) means "doesn't concretize
+  here" (no overload, incompatible types, not assignable, binding failed). It
+  escapes to the nearest `reject.recover: body | reason_bind: fallback`, which
+  is how dispatch tries something else. A reason that no case matches, or that
+  a case's body rejects with, goes on to the next enclosing `reject.recover`.
+  With none left, `reject` calls `reason.report().throw()`, which throws a
+  `Rejection` (an `Exn.Fail` with source locations).
+- **A definite error throws right away**, with `error(~exn: Rejection, ...)`:
+  ambiguity, a dependency cycle, `specl.error`, a `$coerce_to` whose result
+  isn't the destination type, misuse of `inout`. Never catch `Rejection` to
+  recover. Dependency cycles must stay definite: if dispatch could recover
+  from one, a recursive function with a fallback case would silently pick the
+  fallback, depending on where concretization started.
+- A reason is a class that implements `reject.Reason`, with the relevant values
+  as fields and a `report` method that returns a `reject.Report` (message,
+  clauses, causes, locations) as plain data. An enclosing reason nests or
+  adjusts the reports of its causes (`report with (message = ...)`).
+  `reject.Report` takes its clauses as trailing arguments, like `error`.
+- Define exported reasons, and helpers for them, as extensions of the `reject`
+  namespace (`class reject.IncompatibleTypes(...)`), unless they're already in
+  another one, and export them with `export only_space namespace: reject`.
+  Reasons that are private to their module are plain classes (`NotAssignable`).
+- `concretize/candidate.rhm` has the reasons for a rejected overload:
+  `reject.Candidate.WrongReceiver`, `.WrongArity`, `.WrongArgument`, and
+  `.BodyRejected`. Concretizers that run through several of these stages use
+  `reject.Candidate.staged`, whose `enter_stage(wrap)` says how to wrap later
+  reasons. Check the receiver first, then the arity, then the arguments, because
+  `reject.NoApplicableOverload` leaves out candidates whose receiver is the
+  wrong kind of thing altogether. A receiver for which only a nested pattern,
+  side condition, or `where` failed (a `reject.PartialMatch`) is still listed. A
+  hand-written concretizer rejects with `reject.Candidate.WrongReceiver()`
+  itself.
+- `reject.IncompatibleTypes` and `reject.NoUnifiedType` list only near misses:
+  candidates whose signature matched. The reason objects always hold every
+  candidate.
+- Don't let a `reject` escape a `delay` that's being forced: the promise stays
+  marked as running, and forcing it again fails as reentrant.
 - `concretize/caches.rhm` is only a get-or-compute protocol; the storage is in
   type fields and compiler attributes. While a computation runs, its slot is
   marked busy, and reentering it raises "dependency cycle during
-  concretization". A **recoverable error is stored and re-raised on every later
-  lookup**; any other error clears the slot. So a cached computation must not
+  concretization". A **rejection's reason is stored, and every later lookup
+  rejects with it again**; an exception clears the slot. So a cached computation must not
   depend on dynamic context, which is why struct fields, interop, and coercions
   are computed under `ImplicitKey.with_empty_env`.
 
@@ -162,7 +190,7 @@ concretizer matches the signature (specl bindings, implicits, `~when`,
     function's bitcode is first needed at link time. Recursion works, and errors
     in the body surface from the JIT link rather than at the call.
   - **without one**, the body is concretized eagerly to learn its type, so a
-    recursive call is a dependency cycle, and a recoverable error in the body
+    recursive call is a dependency cycle, and a rejection from the body
     makes the overload inapplicable.
 
 A non-transparent body starts with an empty implicit environment; `using`

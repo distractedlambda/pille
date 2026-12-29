@@ -50,7 +50,7 @@ meta:
     fields:
       name
       display_name :~ maybe(Name)
-      [case, ...]
+      [case :~ Syntax, ...]
   | '$(name :: IdentifierName) $sig ...:
        $opt; ...
        $(body :: Group)':
@@ -67,7 +67,7 @@ defn.macro 'specl.fun $(spec :: Spec)':
   '«def impl = block:
       make_specl_fun(
         #'$((spec.display_name || spec.name).name_to_symbol()),
-        [compile_case($spec.case), ...])
+        [compile_case($(spec.case.srcloc()), $spec.case), ...])
 
     specl_expr.macro '($spec.name)':
       '$(specl_expr_meta.pack_rhombus_expr('impl'))'»'
@@ -75,28 +75,25 @@ defn.macro 'specl.fun $(spec :: Spec)':
 fun make_specl_fun(name, cases :~ List):
   fun impl(&args):
     try ~escape_as ret:
-      let exns = for fold(exns :~ List = []):
-        each [case_arity, case_binder] in cases
-        guard case_arity bits.(?) args.length() | exns
+      let candidates = for List ([case_srcloc, case_arity, case_binder] in cases):
+        keep_when case_arity bits.(?) args.length()
         try ~escape_as continue:
-          let case_thunk = try:
-            case_binder(args)
-            ~catch exn :: Exn.Fail.Concretize.Recoverable:
-              continue(exns.add(exn))
+          let case_thunk:
+            reject.recover:
+              case_binder(args)
+            | reason:
+                continue(reject.Candidate(case_srcloc, reason))
           ret(case_thunk())
-      error(
-        ~exn: Exn.Fail.Concretize.Recoverable,
-        "no matching case for call",
-        error.cause(each exns),
-        ...)
+      reject(reject.NoMatchingCase(~candidates))
 
   let arity = for fold(arity = 0):
-    each [case_arity, _] in cases
+    each [_, case_arity, _] in cases
     arity bits.or case_arity
 
   impl.reduce_arity(arity, [], [], ~name)
 
-expr.macro 'compile_case(($(arg :: specl_bind_meta.Parsed), ...) $(res_annot :: MaybeResAnnot):
+expr.macro 'compile_case($srcloc,
+                         ($(arg :: specl_bind_meta.Parsed), ...) $(res_annot :: MaybeResAnnot):
                            $(ww :: WhenWhereOption); ...
                            $(body :: Group))':
   let arity_bit = 1 bits.(<<) Function.count(arg, ...)
@@ -106,7 +103,8 @@ expr.macro 'compile_case(($(arg :: specl_bind_meta.Parsed), ...) $(res_annot :: 
   let case_binding = specl_bind_meta.pack_conjunction([args_binding, ww, ...])
   let annotated_body = '$(specl_expr_meta.pack_specl_expr(body)) $res_annot'
   let body_thunk = 'fun(): $(specl_expr_meta.as_rhombus_expr(annotated_body))'
-  '[$arity_bit,
+  '[$srcloc,
+    $arity_bit,
     fun(args):
       $(specl_bind_meta.compile(
           case_binding,
