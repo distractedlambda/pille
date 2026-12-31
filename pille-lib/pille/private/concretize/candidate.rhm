@@ -137,7 +137,12 @@ class reject.Candidate.BodyRejected(cause :: reject.Reason):
 
   override report():
     let report = cause.report()
-    report with (message = "in body: " ++ report.message)
+    let at = match report.srcloc
+    | srcloc!!:
+        " at " ++ srcloc.to_report_string()
+    | _:
+        ""
+    report with (message = "in body" ++ at ++ ": " ++ report.message)
 
 //==============================================================================
 fun reject.Candidate.in_argument(

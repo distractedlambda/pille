@@ -145,7 +145,7 @@ block:
 
 check:
   hosted.pille(): calls_missing(1 :: Int(32))
-  ~throws "in body: no applicable overload"
+  ~throws values("in body at", ": no applicable overload")
 
 check:
   hosted.pille(): (1 :: Int(8)).same_type(2 :: Int(16))
