@@ -83,7 +83,7 @@ class SpeclOverload(
             ovl.impl(receiver, args)
           | reason:
               let candidate = reject.Candidate.from_reason(ovl.srcloc, reason)
-              esc(find_match(overloads, candidates ++ [candidate]))
+              Continuation.in esc: find_match(overloads, candidates ++ [candidate])
 
         for (other_ovl in overloads):
           skip_when ovl.priority.is_higher_than(other_ovl.priority)
